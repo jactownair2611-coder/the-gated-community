@@ -427,27 +427,49 @@ function buildWorld() {
 buildWorld();
 
 // ============================================
-// THE MONSTER
-// TALL, THIN BODY AND OVERSIZED PALE FACE
+// THE CREATURE - UNCANNY MODEL V0.3
 // ============================================
 
 const monster = new THREE.Group();
 scene.add(monster);
 monster.position.set(0, 0, -32);
 
-const skin = mat(0xb8b8b2);
-const dark = mat(0x030304);
-const bodyMat = mat(0x111214);
+// Creature materials
+const skin = new THREE.MeshStandardMaterial({
+  color: 0xaaa9a0,
+  roughness: 0.96
+});
+
+const skinShadow = new THREE.MeshStandardMaterial({
+  color: 0x555650,
+  roughness: 1
+});
+
+const dark = new THREE.MeshStandardMaterial({
+  color: 0x010102,
+  roughness: 0.18
+});
+
+const bodyMat = new THREE.MeshStandardMaterial({
+  color: 0x090b0d,
+  roughness: 1
+});
+
+const mouthMat = new THREE.MeshStandardMaterial({
+  color: 0x000000,
+  roughness: 1
+});
 
 function ellipsoid(parent, x, y, z, sx, sy, sz, material) {
   const m = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 20, 16),
+    new THREE.SphereGeometry(1, 24, 20),
     material
   );
 
   m.position.set(x, y, z);
   m.scale.set(sx, sy, sz);
   m.castShadow = true;
+  m.receiveShadow = true;
   parent.add(m);
 
   return m;
@@ -455,60 +477,164 @@ function ellipsoid(parent, x, y, z, sx, sy, sz, material) {
 
 // BODY
 const torso = ellipsoid(
-  monster, 0, 2.5, 0,
-  0.42, 1.25, 0.28, bodyMat
+  monster, 0, 2.65, 0,
+  0.38, 1.35, 0.29, bodyMat
 );
 
+// Narrow shoulders and neck
 ellipsoid(
-  monster, 0, 3.55, 0,
-  0.16, 0.45, 0.16, bodyMat
+  monster, 0, 3.75, 0,
+  0.17, 0.48, 0.17, bodyMat
 );
 
 // HEAD
 const head = new THREE.Group();
-head.position.set(0, 4.15, 0);
+head.position.set(0, 4.65, 0);
 monster.add(head);
 
-ellipsoid(head, 0, 0, 0, 0.68, 0.78, 0.56, skin);
+// Oversized, elongated pale head
+ellipsoid(
+  head, 0, 0, 0,
+  0.57, 0.83, 0.48, skin
+);
 
-// LARGE BLACK EYES
-ellipsoid(head, -0.29, 0.12, -0.48, 0.28, 0.32, 0.12, dark);
-ellipsoid(head, 0.29, 0.12, -0.48, 0.28, 0.32, 0.12, dark);
-
-// EYE CENTERS
-ellipsoid(head, -0.29, 0.12, -0.59, 0.085, 0.12, 0.045, mat(0x09090a));
-ellipsoid(head, 0.29, 0.12, -0.59, 0.085, 0.12, 0.045, mat(0x09090a));
-
-// NOSE
-ellipsoid(head, 0, -0.19, -0.53, 0.16, 0.22, 0.13, skin);
-
-// WIDE MOUTH
-ellipsoid(head, 0, -0.52, -0.39, 0.36, 0.5, 0.17, dark);
-ellipsoid(head, 0, -0.48, -0.52, 0.26, 0.38, 0.045, mat(0x050506));
-
-// ARMS AND LEGS
+// Cheek structure
 for (const side of [-1, 1]) {
-  const arm = ellipsoid(
-    monster, side * 0.58, 2.45, 0,
-    0.17, 1.15, 0.18, bodyMat
-  );
-
-  arm.rotation.z = side * -0.08;
-
   ellipsoid(
-    monster, side * 0.6, 1.25, -0.02,
-    0.14, 0.22, 0.14, skin
+    head,
+    side * 0.36,
+    -0.23,
+    -0.30,
+    0.22,
+    0.30,
+    0.20,
+    skinShadow
   );
-
-  const leg = ellipsoid(
-    monster, side * 0.22, 0.65, 0,
-    0.18, 0.75, 0.2, bodyMat
-  );
-
-  leg.rotation.z = side * -0.04;
 }
 
-monster.scale.setScalar(1.08);
+// Deep eye sockets
+for (const side of [-1, 1]) {
+  ellipsoid(
+    head,
+    side * 0.245,
+    0.16,
+    -0.395,
+    0.235,
+    0.30,
+    0.12,
+    skinShadow
+  );
+
+  // Large black eyes
+  ellipsoid(
+    head,
+    side * 0.245,
+    0.16,
+    -0.48,
+    0.18,
+    0.235,
+    0.075,
+    dark
+  );
+}
+
+// Thin, uneven eyebrows
+for (const side of [-1, 1]) {
+  const brow = ellipsoid(
+    head,
+    side * 0.25,
+    0.49,
+    -0.42,
+    0.22,
+    0.065,
+    0.08,
+    skinShadow
+  );
+
+  brow.rotation.z = side * -0.12;
+}
+
+// Narrow nose
+ellipsoid(
+  head, 0, -0.17, -0.46,
+  0.105, 0.24, 0.13, skin
+);
+
+// Unnaturally long dark mouth
+ellipsoid(
+  head, 0, -0.49, -0.405,
+  0.245, 0.37, 0.12, mouthMat
+);
+
+// Subtle lower face
+ellipsoid(
+  head, 0, -0.79, -0.25,
+  0.27, 0.12, 0.20, skinShadow
+);
+
+// ARMS
+const monsterArms = [];
+
+for (const side of [-1, 1]) {
+  const arm = new THREE.Group();
+  arm.position.set(side * 0.40, 3.55, 0);
+  monster.add(arm);
+
+  ellipsoid(
+    arm, side * 0.04, -0.65, 0,
+    0.15, 0.85, 0.15, bodyMat
+  );
+
+  ellipsoid(
+    arm, side * 0.09, -1.45, -0.015,
+    0.105, 0.12, 0.11, skin
+  );
+
+  // Long fingers
+  for (let i = -1; i <= 1; i++) {
+    ellipsoid(
+      arm,
+      side * 0.09 + i * 0.065,
+      -1.67 - Math.abs(i) * 0.035,
+      -0.04,
+      0.035,
+      0.17,
+      0.045,
+      skin
+    );
+  }
+
+  monsterArms.push(arm);
+}
+
+// LEGS
+const monsterLegs = [];
+
+for (const side of [-1, 1]) {
+  const leg = new THREE.Group();
+  leg.position.set(side * 0.19, 1.45, 0);
+  monster.add(leg);
+
+  ellipsoid(
+    leg, 0, -0.55, 0,
+    0.13, 0.72, 0.14, bodyMat
+  );
+
+  ellipsoid(
+    leg, 0, -1.15, -0.12,
+    0.14, 0.15, 0.28, bodyMat
+  );
+
+  monsterLegs.push(leg);
+}
+
+// Overall proportions
+monster.scale.set(1.0, 1.12, 1.0);
+
+// Animation state
+let creatureAnimationTime = 0;
+let creatureLastSeen = new THREE.Vector3(0, 0, -32);
+
 
 // ============================================
 // RANDOMIZED COLLECTIBLES
@@ -895,6 +1021,7 @@ function collect(item) {
 // MONSTER AI
 // ============================================
 
+
 function updateMonster(dt, time) {
   const distance = monster.position.distanceTo(player.pos);
 
@@ -902,25 +1029,60 @@ function updateMonster(dt, time) {
     keys.KeyW || keys.KeyA ||
     keys.KeyS || keys.KeyD;
 
+  const sprinting =
+    keys.ShiftLeft || keys.ShiftRight;
+
+  // ========================================
+  // CREATURE DETECTION
+  // ========================================
+
   if (
-    distance < 22 &&
-    (playerMoving || flashlightOn)
+    distance < 27 &&
+    (playerMoving || flashlightOn || sprinting)
   ) {
-    monsterAlert = Math.min(1, monsterAlert + dt * 0.55);
+    monsterAlert = Math.min(
+      1,
+      monsterAlert + dt * (flashlightOn ? 0.55 : 0.35)
+    );
+
+    creatureLastSeen.copy(player.pos);
   } else {
-    monsterAlert = Math.max(0, monsterAlert - dt * 0.18);
+    monsterAlert = Math.max(
+      0,
+      monsterAlert - dt * 0.12
+    );
   }
 
-  if (distance < 13 || monsterAlert > 0.75) {
+  // ========================================
+  // AI STATES
+  // ========================================
+
+  if (distance < 13.5 || monsterAlert > 0.82) {
     monsterState = "chase";
+  } else if (
+    monsterAlert > 0.22 ||
+    distance < 25
+  ) {
+    monsterState = "investigate";
   } else {
     monsterState = "patrol";
   }
 
+  // ========================================
+  // CHOOSE DESTINATION
+  // ========================================
+
   if (monsterState === "chase") {
     monsterTarget.copy(player.pos);
     monsterTarget.y = 0;
-  } else {
+  }
+
+  else if (monsterState === "investigate") {
+    monsterTarget.copy(creatureLastSeen);
+    monsterTarget.y = 0;
+  }
+
+  else {
     const t = time * 0.00016;
 
     monsterTarget.set(
@@ -930,45 +1092,139 @@ function updateMonster(dt, time) {
     );
   }
 
+  // ========================================
+  // MOVEMENT
+  // ========================================
+
   const dx = monsterTarget.x - monster.position.x;
   const dz = monsterTarget.z - monster.position.z;
 
   const len = Math.hypot(dx, dz);
 
-  const speed = monsterState === "chase"
-    ? 3.45
-    : 1.15;
+  const speed =
+    monsterState === "chase" ? 3.8 :
+    monsterState === "investigate" ? 1.8 :
+    0.8;
 
-  if (len > 0.2) {
+  if (len > 0.3) {
     monster.position.x += dx / len * speed * dt;
     monster.position.z += dz / len * speed * dt;
-
-    monster.rotation.y = Math.atan2(dx, dz);
   }
 
-  const bob = Math.sin(time * 0.004) * 0.035;
+  // ========================================
+  // UNNATURAL LOOKING MOVEMENT
+  // ========================================
 
-  head.position.y = 4.15 + bob;
-  torso.rotation.z = Math.sin(time * 0.003) * 0.025;
+  const moving = len > 0.3;
+
+  let desiredYaw = monster.rotation.y;
+
+  if (moving) {
+    // Creature faces its direction of travel.
+    desiredYaw = Math.atan2(-dx, -dz);
+  }
+
+  // It occasionally turns its face toward the player.
+  if (distance < 20) {
+    desiredYaw = Math.atan2(
+      -(player.pos.x - monster.position.x),
+      -(player.pos.z - monster.position.z)
+    );
+  }
+
+  const angleDifference = Math.atan2(
+    Math.sin(desiredYaw - monster.rotation.y),
+    Math.cos(desiredYaw - monster.rotation.y)
+  );
+
+  monster.rotation.y +=
+    angleDifference * Math.min(1, dt * 2.5);
+
+  // ========================================
+  // ANIMATION
+  // ========================================
+
+  const t = time * 0.001;
+
+  creatureAnimationTime += dt;
+
+  const chaseAmount =
+    monsterState === "chase" ? 1 : 0;
+
+  const walkAmount = moving ? 1 : 0;
+
+  // Slight unnatural floating motion
+  monster.position.y =
+    Math.sin(t * 2.1) * 0.035;
+
+  // Torso leans forward during pursuit
+  torso.rotation.x =
+    THREE.MathUtils.lerp(
+      0,
+      -0.16,
+      chaseAmount
+    ) + Math.sin(t * 1.3) * 0.025;
+
+  // Arms swing strangely
+  monsterArms.forEach((arm, i) => {
+    const side = i === 0 ? -1 : 1;
+
+    arm.rotation.x =
+      Math.sin(t * 2.1 + side) *
+      0.12 * walkAmount;
+
+    arm.rotation.z =
+      side * -0.08 +
+      Math.sin(t * 1.7 + side) * 0.06;
+  });
+
+  // Long legs move slowly
+  monsterLegs.forEach((leg, i) => {
+    const side = i === 0 ? -1 : 1;
+
+    leg.rotation.x =
+      Math.sin(t * 2.0 + side) *
+      0.32 * walkAmount;
+  });
+
+  // Head movements: slow tilts and little twitches
+  head.rotation.z =
+    Math.sin(t * 0.65) * 0.10;
+
+  head.rotation.x =
+    Math.sin(t * 1.1) * 0.035;
+
+  head.rotation.y =
+    Math.sin(t * 0.45) * 0.09;
+
+  // Occasional sharp head twitch
+  const twitch =
+    Math.sin(t * 7.3) *
+    Math.sin(t * 2.1);
+
+  head.rotation.z += twitch * 0.025;
+
+  // ========================================
+  // PLAYER CONTACT
+  // ========================================
 
   if (
-    distance < 1.35 &&
+    distance < 1.45 &&
     time - lastMonsterMessage > 2200
   ) {
     lastMonsterMessage = time;
 
     showMessage("IT FOUND YOU. RUN!", 2.5);
 
-    // Temporary prototype fail state.
     player.pos.set(0, 1.7, 23);
     player.yaw = 0;
     player.pitch = 0;
 
     monster.position.set(0, 0, -32);
     monsterAlert = 0;
+    monsterState = "patrol";
   }
 }
-
 // ============================================
 // MAIN GAME UPDATE
 // ============================================
