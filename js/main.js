@@ -74,6 +74,13 @@ const colliders = [];
 const interactables = [];
 const pickups = [];
 const monsterHouses = [];
+const stairHouses = [];
+
+let playerFloor = 0;
+let playerFloorHeight = 0;
+
+let monsterFloor = 0;
+let monsterClimbingStairs = false;
 
 let flashlightOn = true;
 let battery = 100;
@@ -148,8 +155,15 @@ function box(name, x, y, z, sx, sy, sz, material, parent = scene, cast = true, r
   return mesh;
 }
 
-function addCollider(x, z, sx, sz) {
-  colliders.push({ x, z, sx, sz });
+function addCollider(x, z, sx, sz, floor = 0) {
+  colliders.push({
+    x,
+    z,
+    sx,
+    sz,
+    floor,
+    active: true
+  });
 }
 
 // ============================================
@@ -344,14 +358,48 @@ function buildHouse(x, z, index) {
     wallThickness / 2
   );
 
-  // Interior ceiling
-  box(
-    "interior ceiling",
-    0, 4.12, 0,
-    width - 0.35, 0.12, depth - 0.35,
-    materials.trim,
-    g
-  );
+    // =========================================
+  // INTERIOR CEILING
+  // Leave a stairwell opening in two-story houses.
+  // =========================================
+
+  if (type.floors === 2) {
+    const stairX = -width / 2 + 1.6;
+
+    // Ceiling panel on the left
+    box(
+      "interior ceiling left",
+      -width / 4 - 0.15,
+      4.12,
+      0,
+      width / 2 - 1.8,
+      0.12,
+      depth - 0.35,
+      materials.trim,
+      g
+    );
+
+    // Ceiling panel on the right
+    box(
+      "interior ceiling right",
+      stairX + 1.5,
+      4.12,
+      0,
+      width - (stairX + 1.5),
+      0.12,
+      depth - 0.35,
+      materials.trim,
+      g
+    );
+  } else {
+    box(
+      "interior ceiling",
+      0, 4.12, 0,
+      width - 0.35, 0.12, depth - 0.35,
+      materials.trim,
+      g
+    );
+  }
 
   // Foundation
   box(
@@ -372,15 +420,99 @@ function buildHouse(x, z, index) {
     const upperWallY = upperFloorY + upperWallHeight / 2;
     const upperThickness = 0.3;
 
-    // Upstairs floor
+       // =====================================
+    // UPSTAIRS FLOOR WITH STAIR OPENING
+    // =====================================
+
+    const stairX = -width / 2 + 1.6;
+
+    const floorLeftWidth = stairX + width / 2 - 0.85;
+    const floorRightWidth = width / 2 - stairX - 0.85;
+
     box(
-      "upstairs floor",
-      0, upperFloorY, 0,
-      width - 0.4, 0.18, depth - 0.4,
+      "upstairs floor left",
+      -width / 2 + floorLeftWidth / 2,
+      upperFloorY,
+      0,
+      floorLeftWidth,
+      0.18,
+      depth - 0.4,
       materials.sidewalk,
       g
     );
 
+    box(
+      "upstairs floor right",
+      stairX + 0.85 + floorRightWidth / 2,
+      upperFloorY,
+      0,
+      floorRightWidth,
+      0.18,
+      depth - 0.4,
+      materials.sidewalk,
+      g
+    );
+    // =====================================
+    // REAL STAIRCASE
+    // =====================================
+
+    const stairX = -width / 2 + 1.6;
+    const stairStartZ = -2.8;
+    const stairEndZ = 1.5;
+
+    const stairLength = stairEndZ - stairStartZ;
+    const stairHeight = upperFloorY;
+    const stairCount = 12;
+
+    const stepRun = stairLength / stairCount;
+    const stepRise = stairHeight / stairCount;
+
+    for (let i = 0; i < stairCount; i++) {
+      const step = box(
+        "stair step",
+        stairX,
+        (i + 0.5) * stepRise,
+        stairStartZ + (i + 0.5) * stepRun,
+        1.5,
+        stepRise,
+        stepRun + 0.04,
+        materials.wood,
+        g
+      );
+
+      step.castShadow = true;
+      step.receiveShadow = true;
+    }
+
+    // Staircase side rails
+    for (const side of [-1, 1]) {
+      const rail = box(
+        "stair railing",
+        stairX + side * 0.82,
+        upperFloorY / 2 + 0.8,
+        (stairStartZ + stairEndZ) / 2,
+        0.12,
+        1.6,
+        stairLength,
+        materials.wood,
+        g
+      );
+
+      rail.rotation.x = -Math.atan2(
+        stairHeight,
+        stairLength
+      );
+    }
+
+    // Store stair information for movement and monster AI.
+    stairHouses.push({
+      x: x + stairX,
+      startZ: z + stairStartZ,
+      endZ: z + stairEndZ,
+      height: stairHeight,
+      width: 1.5,
+      houseIndex: index
+    });
     // Upper front wall
     box(
       "upstairs front wall",
@@ -714,17 +846,19 @@ monsterHouses.push(monsterHouse);
     g
   );
 
-  // Dining table
-  box(
-    "dining table",
-    -2.7, 0.85, 1.7,
-    1.5, 0.15, 1.0,
-    materials.wood,
-    g
-  );
+    // Dining table
+  // Two-story houses leave this area clear for the stairs.
+  if (type.floors !== 2) {
+    box(
+      "dining table",
+      -2.7, 0.85, 1.7,
+      1.5, 0.15, 1.0,
+      materials.wood,
+      g
+    );
 
-  addCollider(x - 2.7, z + 1.7, 0.8, 0.55);
-
+    addCollider(x - 2.7, z + 1.7, 0.8, 0.55);
+  }
   // =========================================
   // INTERIOR LIGHT
   // =========================================
@@ -1407,7 +1541,7 @@ document.addEventListener("mousemove", e => {
 // COLLISION DETECTION
 // ============================================
 
-function canMoveTo(x, z) {
+function canMoveTo(x, z, floor = playerFloor) {
   if (x < -70 || x > 70 || z < -70 || z > 72) {
     return false;
   }
@@ -1417,7 +1551,9 @@ function canMoveTo(x, z) {
   }
 
   for (const c of colliders) {
-  if (c.active === false) continue;
+    if (c.active === false) continue;
+    if ((c.floor ?? 0) !== floor) continue;
+
     const closestX = THREE.MathUtils.clamp(
       x, c.x - c.sx, c.x + c.sx
     );
@@ -2250,7 +2386,65 @@ function update(dt, time) {
     player.pos.z = nz;
   }
 
-  player.pos.y = crouch ? 1.05 : 1.7;
+  // =====================================
+  // FLOOR AND STAIR MOVEMENT
+  // =====================================
+
+  playerFloorHeight = 0;
+
+  let onStairs = false;
+
+  for (const stair of stairHouses) {
+    const insideStairWidth =
+      Math.abs(player.pos.x - stair.x) < stair.width / 2;
+
+    const insideStairLength =
+      player.pos.z >= stair.startZ &&
+      player.pos.z <= stair.endZ;
+
+    if (insideStairWidth && insideStairLength) {
+      onStairs = true;
+
+      const progress = THREE.MathUtils.clamp(
+        (player.pos.z - stair.startZ) /
+        (stair.endZ - stair.startZ),
+        0,
+        1
+      );
+
+      playerFloorHeight = progress * stair.height;
+      playerFloor = progress >= 0.92 ? 1 : 0;
+
+      break;
+    }
+  }
+
+  if (!onStairs) {
+    // Determine whether the player is upstairs
+    // in one of the two-story houses.
+    let foundUpperFloor = false;
+
+    for (const stair of stairHouses) {
+      const insideHouse =
+        Math.abs(player.pos.x - stair.x) < 5.2 &&
+        player.pos.z > stair.startZ - 0.8 &&
+        player.pos.z < stair.endZ + 3.2;
+
+      if (insideHouse && playerFloor === 1) {
+        foundUpperFloor = true;
+        playerFloorHeight = stair.height;
+        break;
+      }
+    }
+
+    if (!foundUpperFloor) {
+      playerFloor = 0;
+      playerFloorHeight = 0;
+    }
+  }
+
+  player.pos.y =
+    playerFloorHeight + (crouch ? 1.05 : 1.7);
 
   camera.position.copy(player.pos);
   camera.rotation.set(player.pitch, player.yaw, 0);
