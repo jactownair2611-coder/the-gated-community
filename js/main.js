@@ -90,6 +90,12 @@ let monsterHouseTarget = null;
 let monsterHousePhase = 0;
 let monsterHouseWait = 0;
 let monsterPreviousHouse = -1;
+
+// MONSTER PATHFINDING
+let monsterPath = [];
+let monsterPathIndex = 0;
+let monsterPathGoal = new THREE.Vector3(9999, 0, 9999);
+let monsterPathTimer = 0;
 let inventory = [];
 let messageTimer = 0;
 
@@ -1345,7 +1351,320 @@ function canMoveTo(x, z) {
 
   return true;
 }
+// ============================================
+// MONSTER PATHFINDING ENGINE
+// ============================================
 
+const MONSTER_GRID = {
+  minX: -70,
+  minZ: -70,
+  width: 141,
+  height: 143
+};
+
+function monsterCanMoveTo(x, z) {
+  if (x < -69.5 || x > 69.5 ||
+      z < -69.5 || z > 71.5) {
+    return false;
+  }
+
+  if (!gateOpen && Math.abs(x) < 7 && z > 61) {
+    return false;
+  }
+
+  for (const c of colliders) {
+    if (c.active === false) continue;
+
+    const closestX = THREE.MathUtils.clamp(
+      x, c.x - c.sx, c.x + c.sx
+    );
+
+    const closestZ = THREE.MathUtils.clamp(
+      z, c.z - c.sz, c.z + c.sz
+    );
+
+    if (
+      (x - closestX) ** 2 +
+      (z - closestZ) ** 2 < 0.32 ** 2
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function monsterGridIndex(ix, iz) {
+  return iz * MONSTER_GRID.width + ix;
+}
+
+function monsterGridPosition(index) {
+  const ix = index % MONSTER_GRID.width;
+  const iz = Math.floor(index / MONSTER_GRID.width);
+
+  return {
+    x: MONSTER_GRID.minX + ix,
+    z: MONSTER_GRID.minZ + iz
+  };
+}
+
+function monsterFindNearestCell(x, z) {
+  const startX = THREE.MathUtils.clamp(
+    Math.round(x - MONSTER_GRID.minX),
+    0,
+    MONSTER_GRID.width - 1
+  );
+
+  const startZ = THREE.MathUtils.clamp(
+    Math.round(z - MONSTER_GRID.minZ),
+    0,
+    MONSTER_GRID.height - 1
+  );
+
+  for (let radius = 0; radius <= 7; radius++) {
+    let best = null;
+    let bestDistance = Infinity;
+
+    for (let dz = -radius; dz <= radius; dz++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        if (
+          Math.abs(dx) !== radius &&
+          Math.abs(dz) !== radius
+        ) continue;
+
+        const ix = startX + dx;
+        const iz = startZ + dz;
+
+        if (
+          ix < 0 || ix >= MONSTER_GRID.width ||
+          iz < 0 || iz >= MONSTER_GRID.height
+        ) continue;
+
+        const p = monsterGridPosition(
+          monsterGridIndex(ix, iz)
+        );
+
+        if (!monsterCanMoveTo(p.x, p.z)) continue;
+
+        const distance =
+          (p.x - x) ** 2 +
+          (p.z - z) ** 2;
+
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          best = monsterGridIndex(ix, iz);
+        }
+      }
+    }
+
+    if (best !== null) return best;
+  }
+
+  return null;
+}
+
+function monsterFindPath(start, goal) {
+  const startIndex = monsterFindNearestCell(
+    start.x, start.z
+  );
+
+  const goalIndex = monsterFindNearestCell(
+    goal.x, goal.z
+  );
+
+  if (startIndex === null || goalIndex === null) {
+    return [];
+  }
+
+  if (startIndex === goalIndex) {
+    const p = monsterGridPosition(goalIndex);
+    return [new THREE.Vector3(p.x, 0, p.z)];
+  }
+
+  const total =
+    MONSTER_GRID.width * MONSTER_GRID.height;
+
+  const gScore = new Float32Array(total);
+  const fScore = new Float32Array(total);
+  const cameFrom = new Int32Array(total);
+  const closed = new Uint8Array(total);
+
+  gScore.fill(Infinity);
+  fScore.fill(Infinity);
+  cameFrom.fill(-1);
+
+  function heuristic(a, b) {
+    const pa = monsterGridPosition(a);
+    const pb = monsterGridPosition(b);
+
+    const dx = Math.abs(pa.x - pb.x);
+    const dz = Math.abs(pa.z - pb.z);
+
+    return Math.max(dx, dz) +
+      (Math.SQRT2 - 1) * Math.min(dx, dz);
+  }
+
+  // Binary min-heap keeps pathfinding efficient.
+  const open = [];
+
+  function push(index, score) {
+    const item = { index, score };
+    open.push(item);
+
+    let i = open.length - 1;
+
+    while (i > 0) {
+      const parent = Math.floor((i - 1) / 2);
+
+      if (open[parent].score <= item.score) break;
+
+      open[i] = open[parent];
+      i = parent;
+    }
+
+    open[i] = item;
+  }
+
+  function pop() {
+    const first = open[0];
+    const last = open.pop();
+
+    if (open.length > 0) {
+      let i = 0;
+
+      while (true) {
+        let child = i * 2 + 1;
+
+        if (child >= open.length) break;
+
+        if (
+          child + 1 < open.length &&
+          open[child + 1].score < open[child].score
+        ) {
+          child++;
+        }
+
+        if (open[child].score >= last.score) break;
+
+        open[i] = open[child];
+        i = child;
+      }
+
+      open[i] = last;
+    }
+
+    return first;
+  }
+
+  gScore[startIndex] = 0;
+  fScore[startIndex] = heuristic(
+    startIndex, goalIndex
+  );
+
+  push(startIndex, fScore[startIndex]);
+
+  const directions = [
+    [-1, -1], [0, -1], [1, -1],
+    [-1,  0],          [1,  0],
+    [-1,  1], [0,  1], [1,  1]
+  ];
+
+  let found = false;
+  let safety = 0;
+
+  while (open.length > 0 && safety < 30000) {
+    safety++;
+
+    const currentItem = pop();
+    const current = currentItem.index;
+
+    if (closed[current]) continue;
+
+    if (
+      currentItem.score >
+      fScore[current] + 0.0001
+    ) continue;
+
+    if (current === goalIndex) {
+      found = true;
+      break;
+    }
+
+    closed[current] = 1;
+
+    const currentPos = monsterGridPosition(current);
+
+    for (const [dx, dz] of directions) {
+      const nx = currentPos.x + dx;
+      const nz = currentPos.z + dz;
+
+      const ix = nx - MONSTER_GRID.minX;
+      const iz = nz - MONSTER_GRID.minZ;
+
+      if (
+        ix < 0 || ix >= MONSTER_GRID.width ||
+        iz < 0 || iz >= MONSTER_GRID.height
+      ) continue;
+
+      if (!monsterCanMoveTo(nx, nz)) continue;
+
+      // Prevent diagonal movement through corners.
+      if (dx !== 0 && dz !== 0) {
+        if (
+          !monsterCanMoveTo(
+            currentPos.x + dx,
+            currentPos.z
+          ) ||
+          !monsterCanMoveTo(
+            currentPos.x,
+            currentPos.z + dz
+          )
+        ) continue;
+      }
+
+      const next = monsterGridIndex(ix, iz);
+
+      if (closed[next]) continue;
+
+      const moveCost =
+        dx !== 0 && dz !== 0
+          ? Math.SQRT2
+          : 1;
+
+      const tentativeG =
+        gScore[current] + moveCost;
+
+      if (tentativeG >= gScore[next]) continue;
+
+      cameFrom[next] = current;
+      gScore[next] = tentativeG;
+
+      fScore[next] =
+        tentativeG + heuristic(next, goalIndex);
+
+      push(next, fScore[next]);
+    }
+  }
+
+  if (!found) return [];
+
+  const path = [];
+  let current = goalIndex;
+
+  while (current !== startIndex && current !== -1) {
+    const p = monsterGridPosition(current);
+
+    path.push(
+      new THREE.Vector3(p.x, 0, p.z)
+    );
+
+    current = cameFrom[current];
+  }
+
+  path.reverse();
+
+  return path;
+}
 // ============================================
 // INTERACTION SYSTEM
 // ============================================
@@ -1559,20 +1878,24 @@ else {
   // MOVEMENT
   // ========================================
 
-  const dx = monsterTarget.x - monster.position.x;
-  const dz = monsterTarget.z - monster.position.z;
+  // ========================================
+// PATHFINDING MOVEMENT
+// ========================================
 
-  const len = Math.hypot(dx, dz);
+const distanceToTarget = Math.hypot(
+  monsterTarget.x - monster.position.x,
+  monsterTarget.z - monster.position.z
+);
+
 // Advance the house-search routine.
 if (
   monsterState === "patrol" &&
   monsterHouseTarget &&
-  len < 0.85
+  distanceToTarget < 0.85
 ) {
   const h = monsterHouseTarget;
 
   if (monsterHousePhase === 2) {
-    // Open the door before entering.
     h.setDoor(true);
     monsterHousePhase = 3;
   }
@@ -1587,7 +1910,6 @@ if (
   }
 
   else if (monsterHousePhase === 6) {
-    // Leave the property and close its door.
     h.setDoor(false);
     monsterHouseTarget = null;
     monsterHousePhase = 0;
@@ -1597,16 +1919,81 @@ if (
     monsterHousePhase++;
   }
 }
-  const speed =
-    monsterState === "chase" ? 3.8 :
-    monsterState === "investigate" ? 1.8 :
-    1.5;
 
-  if (len > 0.3) {
-    monster.position.x += dx / len * speed * dt;
-    monster.position.z += dz / len * speed * dt;
+const speed =
+  monsterState === "chase" ? 3.8 :
+  monsterState === "investigate" ? 1.8 :
+  1.5;
+
+// Recalculate the route when needed.
+monsterPathTimer -= dt;
+
+const goalMoved =
+  monsterPathGoal.distanceTo(monsterTarget) > 1.5;
+
+const pathFinished =
+  monsterPathIndex >= monsterPath.length;
+
+if (
+  goalMoved ||
+  monsterPathTimer <= 0 ||
+  pathFinished
+) {
+  monsterPath = monsterFindPath(
+    monster.position,
+    monsterTarget
+  );
+
+  monsterPathIndex = 0;
+  monsterPathGoal.copy(monsterTarget);
+
+  monsterPathTimer =
+    monsterState === "chase" ? 0.35 : 0.7;
+}
+
+// Skip waypoints the monster has already reached.
+while (monsterPathIndex < monsterPath.length) {
+  const waypoint = monsterPath[monsterPathIndex];
+
+  const waypointDistance = Math.hypot(
+    waypoint.x - monster.position.x,
+    waypoint.z - monster.position.z
+  );
+
+  if (waypointDistance > 0.45) break;
+
+  monsterPathIndex++;
+}
+
+// Follow the current waypoint.
+let dx = 0;
+let dz = 0;
+let len = 0;
+
+if (monsterPathIndex < monsterPath.length) {
+  const waypoint = monsterPath[monsterPathIndex];
+
+  dx = waypoint.x - monster.position.x;
+  dz = waypoint.z - monster.position.z;
+
+  len = Math.hypot(dx, dz);
+
+  if (len > 0.001) {
+    const moveX = dx / len * speed * dt;
+    const moveZ = dz / len * speed * dt;
+
+    const nextX = monster.position.x + moveX;
+    const nextZ = monster.position.z + moveZ;
+
+    if (monsterCanMoveTo(nextX, nextZ)) {
+      monster.position.x = nextX;
+      monster.position.z = nextZ;
+    } else {
+      // An obstacle changed. Force a new route.
+      monsterPathTimer = 0;
+    }
   }
-
+}
   // ========================================
   // UNNATURAL LOOKING MOVEMENT
   // ========================================
