@@ -8,8 +8,8 @@ import * as THREE from "three";
 
 // SCENE
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x080b10);
-scene.fog = new THREE.FogExp2(0x080b10, 0.012);
+scene.background = new THREE.Color(0x03050a);
+scene.fog = new THREE.FogExp2(0x03050a, 0.015);
 
 const camera = new THREE.PerspectiveCamera(
   75, innerWidth / innerHeight, 0.1, 250
@@ -23,7 +23,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 0.82;
 
 document.querySelector("#game").prepend(renderer.domElement);
 
@@ -31,9 +31,23 @@ document.querySelector("#game").prepend(renderer.domElement);
 // LIGHTING
 // ============================================
 
-scene.add(new THREE.HemisphereLight(0x9ca9c0, 0x171a18, 0.75));
+// ============================================
+// DARK NIGHT LIGHTING - VERSION 0.2
+// ============================================
 
-const moon = new THREE.DirectionalLight(0x9eabc8, 1.15);
+scene.add(
+  new THREE.HemisphereLight(
+    0x526078,
+    0x080a0b,
+    0.18
+  )
+);
+
+const moon = new THREE.DirectionalLight(
+  0x8292b5,
+  0.32
+);
+
 moon.position.set(-35, 55, 25);
 moon.castShadow = true;
 moon.shadow.mapSize.set(2048, 2048);
@@ -41,6 +55,7 @@ moon.shadow.camera.left = -75;
 moon.shadow.camera.right = 75;
 moon.shadow.camera.top = 75;
 moon.shadow.camera.bottom = -75;
+
 scene.add(moon);
 
 // ============================================
@@ -186,8 +201,11 @@ function addLamp(x, z) {
   scene.add(pole);
 
   const bulb = new THREE.PointLight(
-    0xffdca8, 13, 15, 2
-  );
+  0xffc98b,
+  3.8,
+  11,
+  2
+);
 
   bulb.position.set(x, 5.35, z);
   scene.add(bulb);
@@ -360,7 +378,11 @@ function buildWorld() {
   box("gate header", 0, 4.1, 65, 14.5, 0.35, 0.55, materials.metal);
   box("gate sign", 0, 4.65, 64.7, 6, 0.8, 0.18, mat(0x111719));
 
-  const gateLight = new THREE.PointLight(0xffc985, 8, 12);
+  const gateLight = new THREE.PointLight(
+  0xffc985,
+  3.2,
+  9
+);
   gateLight.position.set(0, 5.4, 63);
   scene.add(gateLight);
 
@@ -523,22 +545,31 @@ addPickup("gateKey", "Community gate key", -29, -39, 0xd2a84b);
 addPickup("codeClue", "Handwritten code clue", 29, -4, 0xbac6c9);
 addPickup("battery", "Flashlight battery", -49, 39, 0x78b5a0);
 addPickup("note", "Torn note", 49, 39, 0xbac6c9);
-
 // ============================================
-// FLASHLIGHT
+// REALISTIC SURVIVAL FLASHLIGHT
 // ============================================
 
 const flashlight = new THREE.SpotLight(
-  0xe5edff, 55, 32, Math.PI / 7, 0.35, 1.4
+  0xdce8ff,
+  85,
+  38,
+  Math.PI / 8,
+  0.55,
+  1.6
 );
 
 flashlight.castShadow = true;
-flashlight.shadow.mapSize.set(1024, 1024);
+flashlight.shadow.mapSize.set(2048, 2048);
+flashlight.shadow.bias = -0.0001;
+
 scene.add(flashlight);
 scene.add(flashlight.target);
 
+// Very subtle light near the player's position
 const ambientFlash = new THREE.PointLight(
-  0xdce8ff, 0.5, 3
+  0xcbdcff,
+  0.08,
+  2
 );
 
 scene.add(ambientFlash);
@@ -1016,7 +1047,7 @@ function update(dt, time) {
   ambientFlash.visible = flashlightOn && battery > 0;
 
   if (flashlightOn && battery > 0) {
-    battery = Math.max(0, battery - dt * 0.12);
+    battery = Math.max(0, battery - dt * 0.18);
   }
 
   if (battery <= 0) {
