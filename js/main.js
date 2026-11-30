@@ -478,10 +478,9 @@ const monsterHouse = {
     x, 0, z + frontZ + 1.7
   ),
 
-  center: new THREE.Vector3(
-    x, 0, 0.5
-  ),
-
+ center: new THREE.Vector3(
+  x, 0, z + 0.5
+),
   setDoor(open) {
     doorOpen = open;
     doorPivot.rotation.y = open ? -Math.PI / 2 : 0;
