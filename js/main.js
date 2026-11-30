@@ -1016,7 +1016,8 @@ for (const side of [-1, 1]) {
 }
 
 // Overall proportions
-monster.scale.set(1.0, 1.12, 1.0);
+// Smaller creature that can fit through house doorways
+monster.scale.set(0.72, 0.62, 0.72);
 
 // Animation state
 let creatureAnimationTime = 0;
