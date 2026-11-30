@@ -423,9 +423,6 @@ function buildHouse(x, z, index) {
        // =====================================
     // UPSTAIRS FLOOR WITH STAIR OPENING
     // =====================================
-
-    const stairX = -width / 2 + 1.6;
-
     const floorLeftWidth = stairX + width / 2 - 0.85;
     const floorRightWidth = width / 2 - stairX - 0.85;
 
