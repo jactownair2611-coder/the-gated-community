@@ -1,0 +1,91 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>THE GATED COMMUNITY</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game">
+    <div id="crosshair">+</div>
+    <div id="hud">
+      <div class="hud-top">
+        <div class="brand">
+          THE GATED COMMUNITY
+          <span>PRE-ALPHA 0.1</span>
+        </div>
+        <div id="objective">
+          OBJECTIVE: Find the gate key and discover the access code.
+        </div>
+      </div>
+
+      <div id="status">
+        <div id="battery">FLASHLIGHT <b>100%</b></div>
+        <div id="inventory">INVENTORY <b>Empty</b></div>
+      </div>
+
+      <div id="prompt"></div>
+      <div id="message"></div>
+
+      <div id="code-panel" class="hidden">
+        <div class="panel">
+          <h2>COMMUNITY GATE</h2>
+          <p>Enter the four-digit access code.</p>
+          <input id="code-input" inputmode="numeric"
+            maxlength="4" placeholder="••••" autocomplete="off">
+          <div class="panel-buttons">
+            <button id="submit-code">UNLOCK</button>
+            <button id="close-code" class="secondary">CLOSE</button>
+          </div>
+          <small id="code-feedback"></small>
+        </div>
+      </div>
+
+      <div id="start-screen">
+        <div class="start-card">
+          <p class="eyebrow">A NEIGHBORHOOD HORROR EXPERIENCE</p>
+          <h1>THE GATED<br>COMMUNITY</h1>
+          <p class="intro">
+            The streets are empty. The gate is locked.
+            Something is moving between the houses.
+          </p>
+          <button id="start-button">ENTER THE NEIGHBORHOOD</button>
+          <p class="controls">
+            WASD MOVE · MOUSE LOOK · SHIFT SPRINT · CTRL CROUCH
+            <br>
+            E INTERACT · F FLASHLIGHT · ESC PAUSE
+          </p>
+        </div>
+      </div>
+
+      <div id="pause-screen" class="hidden">
+        <div class="start-card compact">
+          <h2>PAUSED</h2>
+          <p>Press ESC or click below to continue.</p>
+          <button id="resume-button">RESUME</button>
+        </div>
+      </div>
+
+      <div id="end-screen" class="hidden">
+        <div class="start-card compact">
+          <p class="eyebrow">YOU MADE IT OUT</p>
+          <h1>ESCAPED</h1>
+          <p>The community gate is open. For now, you're safe.</p>
+          <button id="restart-button">PLAY AGAIN</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
