@@ -1,0 +1,295 @@
+
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Inter:wght@400;500;600&display=swap');
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #050608;
+  color: #eee;
+  font-family: Inter, sans-serif;
+}
+
+#game {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.hud-top {
+  position: absolute;
+  top: 20px;
+  left: 24px;
+  right: 24px;
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  align-items: flex-start;
+  text-shadow: 0 2px 8px #000;
+}
+
+.brand {
+  font: 800 22px 'Barlow Condensed', sans-serif;
+  letter-spacing: 2px;
+}
+
+.brand span {
+  display: block;
+  color: #a5a5a5;
+  font: 600 10px Inter, sans-serif;
+  letter-spacing: 3px;
+  margin-top: 3px;
+}
+
+#objective {
+  max-width: 420px;
+  text-align: right;
+  font-size: 12px;
+  color: #ddd;
+  line-height: 1.5;
+}
+
+#status {
+  position: absolute;
+  left: 24px;
+  bottom: 24px;
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+#status > div {
+  padding: 10px 13px;
+  background: #080a0dcc;
+  border: 1px solid #ffffff26;
+  border-radius: 4px;
+  color: #aaa;
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+
+#status b {
+  color: #fff;
+  margin-left: 7px;
+  font-size: 11px;
+}
+
+#crosshair {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: #ffffffbd;
+  font: 18px Arial;
+  text-shadow: 0 1px 4px #000;
+}
+
+#prompt {
+  position: absolute;
+  top: 57%;
+  left: 50%;
+  transform: translateX(-50%);
+  color: white;
+  font-size: 13px;
+  text-shadow: 0 2px 5px #000;
+  text-align: center;
+  min-width: 260px;
+}
+
+#message {
+  position: absolute;
+  left: 50%;
+  top: 17%;
+  transform: translateX(-50%);
+  padding: 10px 16px;
+  background: #050608d9;
+  border: 1px solid #ffffff26;
+  color: #eee;
+  font-size: 13px;
+  opacity: 0;
+  transition: opacity .2s;
+  text-align: center;
+}
+
+#message.show {
+  opacity: 1;
+}
+
+#start-screen,
+#pause-screen,
+#end-screen,
+#code-panel {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(
+    ellipse at center,
+    #111820d9 0%,
+    #030405f2 75%
+  );
+  pointer-events: auto;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.start-card {
+  width: min(520px, calc(100% - 36px));
+  padding: 42px;
+  background: #090c10ed;
+  border: 1px solid #ffffff2b;
+  box-shadow: 0 25px 90px #000;
+}
+
+.start-card h1 {
+  margin: 7px 0 18px;
+  font: 800 clamp(48px, 9vw, 76px)/.82
+    'Barlow Condensed', sans-serif;
+  letter-spacing: 2px;
+}
+
+.eyebrow {
+  color: #b8b8b8;
+  font-size: 10px;
+  letter-spacing: 3px;
+}
+
+.intro {
+  color: #bfc3c8;
+  line-height: 1.7;
+  font-size: 14px;
+  max-width: 390px;
+}
+
+button {
+  border: 0;
+  background: #e8e8e8;
+  color: #111;
+  font: 800 13px 'Barlow Condensed', sans-serif;
+  letter-spacing: 1.5px;
+  padding: 14px 19px;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #fff;
+}
+
+.controls {
+  margin: 24px 0 0;
+  color: #888;
+  font-size: 9px;
+  line-height: 1.9;
+  letter-spacing: 1px;
+}
+
+.compact {
+  width: min(420px, calc(100% - 36px));
+  text-align: center;
+}
+
+.compact h2 {
+  font: 800 44px 'Barlow Condensed', sans-serif;
+  margin: 0 0 12px;
+}
+
+#code-panel {
+  background: #0009;
+}
+
+.panel {
+  width: min(360px, calc(100% - 36px));
+  background: #0a0d11;
+  border: 1px solid #ffffff40;
+  padding: 28px;
+  text-align: center;
+  box-shadow: 0 20px 70px #000;
+}
+
+.panel h2 {
+  font: 800 32px 'Barlow Condensed', sans-serif;
+  letter-spacing: 2px;
+  margin: 0;
+}
+
+.panel p {
+  color: #aaa;
+  font-size: 12px;
+}
+
+.panel input {
+  width: 100%;
+  margin: 14px 0;
+  padding: 13px;
+  background: #020304;
+  border: 1px solid #ffffff55;
+  color: white;
+  text-align: center;
+  font: 700 24px monospace;
+  letter-spacing: 10px;
+}
+
+.panel-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.panel-buttons button {
+  flex: 1;
+}
+
+button.secondary {
+  background: #242a30;
+  color: #ddd;
+}
+
+#code-feedback {
+  display: block;
+  min-height: 18px;
+  margin-top: 12px;
+  color: #d4b2a7;
+}
+
+@media (max-width: 650px) {
+  .hud-top {
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  #objective {
+    text-align: left;
+  }
+
+  #status {
+    left: 12px;
+    bottom: 12px;
+    gap: 6px;
+  }
+
+  .start-card {
+    padding: 27px;
+  }
+}
