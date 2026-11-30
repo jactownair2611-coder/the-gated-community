@@ -82,6 +82,9 @@ let playerFloorHeight = 0;
 let monsterFloor = 0;
 let monsterClimbingStairs = false;
 
+let monsterStairTarget = null;
+let monsterStairProgress = 0;
+let monsterFloorHeight = 0;
 let flashlightOn = true;
 let battery = 100;
 let gameStarted = false;
@@ -527,13 +530,19 @@ if (type.floors === 2) {
 
     // Store stair information for movement and monster AI.
     stairHouses.push({
-      x: x + stairX,
-      startZ: z + stairStartZ,
-      endZ: z + stairEndZ,
-      height: stairHeight,
-      width: 1.5,
-      houseIndex: index
-    });
+  x: x + stairX,
+  startZ: z + stairStartZ,
+  endZ: z + stairEndZ,
+  height: stairHeight,
+  width: 1.5,
+  houseIndex: index,
+
+  // House boundaries, used to locate the upstairs player
+  houseX: x,
+  houseZ: z,
+  houseWidth: width,
+  houseDepth: depth
+});
     // Upper front wall
     box(
       "upstairs front wall",
@@ -2116,12 +2125,55 @@ else {
     );
   }
 }
+    // ========================================
+  // FIND THE PLAYER'S UPSTAIRS STAIRCASE
+  // ========================================
+
+  if (
+    playerFloor === 1 &&
+    monsterState !== "patrol"
+  ) {
+    const playerStair = stairHouses.find(stair => {
+      const insideHouse =
+        Math.abs(player.pos.x - stair.houseX) <
+          stair.houseWidth / 2 - 0.6 &&
+        Math.abs(player.pos.z - stair.houseZ) <
+          stair.houseDepth / 2 - 0.6;
+
+      return insideHouse;
+    });
+
+    if (playerStair) {
+      if (monsterFloor === 0 && !monsterClimbingStairs) {
+        monsterStairTarget = playerStair;
+
+        // Open the correct house door.
+        const house = monsterHouses[playerStair.houseIndex];
+
+        if (house) house.setDoor(true);
+
+        // Head for the bottom of the staircase.
+        monsterTarget.set(
+          playerStair.x,
+          0,
+          playerStair.startZ
+        );
+      } else if (monsterFloor === 1) {
+        // The monster has reached the upstairs floor.
+        monsterTarget.copy(player.pos);
+        monsterTarget.y = 0;
+      }
+    }
+  }
   // ========================================
   // MOVEMENT
   // ========================================
 
   // ========================================
 // PATHFINDING MOVEMENT
+// ========================================
+// ========================================
+// PATHFINDING + STAIR CLIMBING
 // ========================================
 
 const distanceToTarget = Math.hypot(
@@ -2141,22 +2193,18 @@ if (
     h.setDoor(true);
     monsterHousePhase = 3;
   }
-
   else if (monsterHousePhase === 3) {
     monsterHousePhase = 4;
   }
-
   else if (monsterHousePhase === 4) {
     monsterHouseWait = 2 + Math.random() * 5;
     monsterHousePhase = 5;
   }
-
   else if (monsterHousePhase === 6) {
     h.setDoor(false);
     monsterHouseTarget = null;
     monsterHousePhase = 0;
   }
-
   else {
     monsterHousePhase++;
   }
@@ -2167,72 +2215,148 @@ const speed =
   monsterState === "investigate" ? 1.8 :
   1.5;
 
-// Recalculate the route when needed.
-monsterPathTimer -= dt;
-
-const goalMoved =
-  monsterPathGoal.distanceTo(monsterTarget) > 1.5;
-
-const pathFinished =
-  monsterPathIndex >= monsterPath.length;
-
+// Start climbing when the monster reaches the bottom.
 if (
-  goalMoved ||
-  monsterPathTimer <= 0 ||
-  pathFinished
+  monsterFloor === 0 &&
+  monsterStairTarget &&
+  !monsterClimbingStairs
 ) {
-  monsterPath = monsterFindPath(
-    monster.position,
-    monsterTarget
+  const stair = monsterStairTarget;
+
+  const bottomDistance = Math.hypot(
+    stair.x - monster.position.x,
+    stair.startZ - monster.position.z
   );
 
-  monsterPathIndex = 0;
-  monsterPathGoal.copy(monsterTarget);
+  if (bottomDistance < 1.25) {
+    monsterClimbingStairs = true;
+    monsterStairProgress = 0;
 
-  monsterPathTimer =
-    monsterState === "chase" ? 0.35 : 0.7;
+    monsterPath = [];
+    monsterPathIndex = 0;
+  }
 }
 
-// Skip waypoints the monster has already reached.
-while (monsterPathIndex < monsterPath.length) {
-  const waypoint = monsterPath[monsterPathIndex];
-
-  const waypointDistance = Math.hypot(
-    waypoint.x - monster.position.x,
-    waypoint.z - monster.position.z
-  );
-
-  if (waypointDistance > 0.45) break;
-
-  monsterPathIndex++;
-}
-
-// Follow the current waypoint.
+let len = 0;
 let dx = 0;
 let dz = 0;
-let len = 0;
+let climbingThisFrame = monsterClimbingStairs;
 
-if (monsterPathIndex < monsterPath.length) {
-  const waypoint = monsterPath[monsterPathIndex];
+// ========================================
+// CLIMB THE STAIRCASE
+// ========================================
 
-  dx = waypoint.x - monster.position.x;
-  dz = waypoint.z - monster.position.z;
+if (monsterClimbingStairs && monsterStairTarget) {
+  const stair = monsterStairTarget;
 
-  len = Math.hypot(dx, dz);
+  monsterStairProgress = Math.min(
+    1,
+    monsterStairProgress +
+      (speed * dt) /
+      (stair.endZ - stair.startZ)
+  );
 
-  if (len > 0.001) {
-    const moveX = dx / len * speed * dt;
-    const moveZ = dz / len * speed * dt;
+  const progress = monsterStairProgress;
 
-    const nextX = monster.position.x + moveX;
-    const nextZ = monster.position.z + moveZ;
+  monster.position.x = stair.x;
 
-    if (monsterCanMoveTo(nextX, nextZ)) {
-      monster.position.x = nextX;
-      monster.position.z = nextZ;
-    } else {
-      // An obstacle changed. Force a new route.
-      monsterPathTimer = 0;
+  monster.position.z = THREE.MathUtils.lerp(
+    stair.startZ,
+    stair.endZ,
+    progress
+  );
+
+  monsterFloorHeight = progress * stair.height;
+  monster.position.y = monsterFloorHeight;
+
+  len = 1;
+
+  if (progress >= 1) {
+    monsterClimbingStairs = false;
+    monsterFloor = 1;
+    monsterFloorHeight = stair.height;
+
+    monster.position.set(
+      stair.x,
+      stair.height,
+      stair.endZ
+    );
+
+    monsterPath = [];
+    monsterPathIndex = 0;
+    monsterPathTimer = 0;
+
+    showMessage("You hear something moving upstairs...", 3);
+
+    monsterStairTarget = null;
+  }
+}
+
+// ========================================
+// NORMAL PATHFINDING
+// ========================================
+
+if (!climbingThisFrame) {
+  monsterPathTimer -= dt;
+
+  const goalMoved =
+    monsterPathGoal.distanceTo(monsterTarget) > 1.5;
+
+  const pathFinished =
+    monsterPathIndex >= monsterPath.length;
+
+  if (
+    goalMoved ||
+    monsterPathTimer <= 0 ||
+    pathFinished
+  ) {
+    monsterPath = monsterFindPath(
+      monster.position,
+      monsterTarget
+    );
+
+    monsterPathIndex = 0;
+    monsterPathGoal.copy(monsterTarget);
+
+    monsterPathTimer =
+      monsterState === "chase" ? 0.35 : 0.7;
+  }
+
+  // Skip waypoints already reached.
+  while (monsterPathIndex < monsterPath.length) {
+    const waypoint = monsterPath[monsterPathIndex];
+
+    const waypointDistance = Math.hypot(
+      waypoint.x - monster.position.x,
+      waypoint.z - monster.position.z
+    );
+
+    if (waypointDistance > 0.45) break;
+
+    monsterPathIndex++;
+  }
+
+  // Follow the current waypoint.
+  if (monsterPathIndex < monsterPath.length) {
+    const waypoint = monsterPath[monsterPathIndex];
+
+    dx = waypoint.x - monster.position.x;
+dz = waypoint.z - monster.position.z;
+    len = Math.hypot(dx, dz);
+
+    if (len > 0.001) {
+      const moveX = dx / len * speed * dt;
+      const moveZ = dz / len * speed * dt;
+
+      const nextX = monster.position.x + moveX;
+      const nextZ = monster.position.z + moveZ;
+
+      if (monsterCanMoveTo(nextX, nextZ)) {
+        monster.position.x = nextX;
+        monster.position.z = nextZ;
+      } else {
+        monsterPathTimer = 0;
+      }
     }
   }
 }
@@ -2279,8 +2403,9 @@ if (monsterPathIndex < monsterPath.length) {
   const walkAmount = moving ? 1 : 0;
 
   // Slight unnatural floating motion
-  monster.position.y =
-    Math.sin(t * 2.1) * 0.035;
+ monster.position.y =
+  monsterFloorHeight +
+  Math.sin(t * 2.1) * 0.035;
 
   // Torso leans forward during pursuit
   torso.rotation.x =
@@ -2346,6 +2471,11 @@ if (monsterPathIndex < monsterPath.length) {
     player.pitch = 0;
 
     monster.position.set(0, 0, -32);
+    monsterFloor = 0;
+monsterClimbingStairs = false;
+monsterStairTarget = null;
+monsterStairProgress = 0;
+monsterFloorHeight = 0;
     monsterAlert = 0;
     monsterState = "patrol";
   }
