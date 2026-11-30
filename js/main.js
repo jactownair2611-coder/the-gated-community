@@ -478,8 +478,6 @@ if (type.floors === 2) {
     // =====================================
     // REAL STAIRCASE
     // =====================================
-
-    const stairX = -width / 2 + 1.6;
     const stairStartZ = -2.8;
     const stairEndZ = 1.5;
 
