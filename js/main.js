@@ -223,60 +223,331 @@ function addLamp(x, z) {
 // HOUSES
 // ============================================
 
+
 function buildHouse(x, z, index) {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
   scene.add(g);
 
+  // =========================================
+  // RANDOMIZED HOUSE TYPES
+  // =========================================
+
+  const houseType = index % 4;
+
+  const types = [
+    {
+      name: "ONE-STORY",
+      width: 10,
+      depth: 8,
+      floors: 1,
+      basement: false
+    },
+    {
+      name: "TWO-STORY",
+      width: 10,
+      depth: 8,
+      floors: 2,
+      basement: false
+    },
+    {
+      name: "BASEMENT",
+      width: 10,
+      depth: 8,
+      floors: 1,
+      basement: true
+    },
+    {
+      name: "LUXURY",
+      width: 12,
+      depth: 9,
+      floors: 2,
+      basement: false
+    }
+  ];
+
+  const type = types[houseType];
+
+  const width = type.width;
+  const depth = type.depth;
+  const frontZ = -depth / 2;
+
   const wallMat = index % 2
     ? materials.wallA
     : materials.wallB;
 
-  box("house body", 0, 2.1, 0, 10, 4.2, 8, wallMat, g);
+  // Save house information for future interiors
+  g.userData.houseType = type.name;
+  g.userData.floors = type.floors;
+  g.userData.hasBasement = type.basement;
+  g.userData.houseIndex = index;
+
+  // =========================================
+  // FIRST FLOOR
+  // =========================================
+
+  box(
+    "house body",
+    0, 2.1, 0,
+    width, 4.2, depth,
+    wallMat,
+    g
+  );
+
+  // Foundation trim
+  box(
+    "foundation",
+    0, 0.16, 0,
+    width + 0.2, 0.32, depth + 0.2,
+    materials.trim,
+    g
+  );
+
+  // =========================================
+  // SECOND FLOOR
+  // =========================================
+
+  if (type.floors === 2) {
+    const upperHeight = 4.0;
+
+    box(
+      "second floor",
+      0, 6.3, 0,
+      width * 0.92,
+      upperHeight,
+      depth * 0.92,
+      wallMat,
+      g
+    );
+
+    // Floor separation trim
+    box(
+      "upper floor trim",
+      0, 4.35, 0,
+      width + 0.15,
+      0.16,
+      depth + 0.15,
+      materials.trim,
+      g
+    );
+
+    // Upstairs front windows
+    for (const wx of [-width * 0.27, width * 0.27]) {
+      box(
+        "upstairs window",
+        wx, 6.5, frontZ - 0.05,
+        1.65, 1.35, 0.08,
+        materials.glass,
+        g
+      );
+
+      box(
+        "upstairs window divider",
+        wx, 6.5, frontZ - 0.11,
+        0.06, 1.4, 0.04,
+        materials.trim,
+        g
+      );
+
+      box(
+        "upstairs window sill",
+        wx, 5.78, frontZ - 0.13,
+        1.8, 0.12, 0.16,
+        materials.trim,
+        g
+      );
+    }
+  }
+
+  // =========================================
+  // ROOF
+  // =========================================
+
+  const totalHeight = type.floors === 2 ? 8.3 : 4.2;
+  const roofHeight = type.name === "LUXURY" ? 2.8 : 2.5;
 
   const roof = new THREE.Mesh(
-    new THREE.ConeGeometry(7.1, 2.5, 4),
+    new THREE.ConeGeometry(
+      width * 0.71,
+      roofHeight,
+      4
+    ),
     materials.roof
   );
 
   roof.rotation.y = Math.PI / 4;
-  roof.position.set(0, 5.35, 0);
+  roof.position.set(
+    0,
+    totalHeight + roofHeight / 2,
+    0
+  );
+
   roof.scale.set(1, 1, 0.78);
   roof.castShadow = true;
+  roof.receiveShadow = true;
   g.add(roof);
 
-  box("front door", 0, 1.25, -4.06, 1.35, 2.5, 0.12, materials.wood, g);
+  // =========================================
+  // FRONT DOOR
+  // =========================================
+
+  box(
+    "front door",
+    0, 1.25, frontZ - 0.06,
+    1.35, 2.5, 0.12,
+    materials.wood,
+    g
+  );
 
   const knob = new THREE.Mesh(
     new THREE.SphereGeometry(0.07, 8, 8),
     mat(0xb99a60, 0.4, { metalness: 0.6 })
   );
 
-  knob.position.set(0.48, 1.2, -4.16);
+  knob.position.set(0.48, 1.2, frontZ - 0.16);
   g.add(knob);
 
-  for (const wx of [-3.1, 3.1]) {
-    box("window", wx, 2.55, -4.07, 1.8, 1.25, 0.08, materials.glass, g);
-    box("window divider", wx, 2.55, -4.13, 0.06, 1.3, 0.04, materials.trim, g);
-    box("window sill", wx, 1.88, -4.15, 2, 0.12, 0.18, materials.trim, g);
+  // =========================================
+  // FIRST FLOOR WINDOWS
+  // =========================================
+
+  const windowPositions = type.name === "LUXURY"
+    ? [-3.8, 3.8]
+    : [-3.1, 3.1];
+
+  for (const wx of windowPositions) {
+    box(
+      "window",
+      wx, 2.55, frontZ - 0.07,
+      1.8, 1.25, 0.08,
+      materials.glass,
+      g
+    );
+
+    box(
+      "window divider",
+      wx, 2.55, frontZ - 0.13,
+      0.06, 1.3, 0.04,
+      materials.trim,
+      g
+    );
+
+    box(
+      "window sill",
+      wx, 1.88, frontZ - 0.15,
+      2, 0.12, 0.18,
+      materials.trim,
+      g
+    );
   }
 
-  box("porch", 0, 0.18, -4.75, 5.5, 0.25, 2, materials.sidewalk, g);
+  // =========================================
+  // BASEMENT WINDOWS
+  // =========================================
 
-  for (const px of [-2.3, 2.3]) {
-    box("porch post", px, 1.4, -5.45, 0.16, 2.6, 0.16, materials.trim, g);
+  if (type.basement) {
+    for (const wx of [-3.1, 3.1]) {
+      // Small basement window
+      box(
+        "basement window",
+        wx, 0.48, frontZ - 0.08,
+        1.25, 0.55, 0.08,
+        materials.glass,
+        g
+      );
+
+      // Window well sides
+      for (const side of [-1, 1]) {
+        box(
+          "basement window well",
+          wx + side * 0.76,
+          0.38,
+          frontZ - 0.42,
+          0.12,
+          0.75,
+          0.65,
+          materials.trim,
+          g
+        );
+      }
+
+      // Window well front edge
+      box(
+        "basement window well front",
+        wx, 0.08, frontZ - 0.42,
+        1.65, 0.12, 0.65,
+        materials.trim,
+        g
+      );
+    }
+
+    // Basement entrance hint on the side
+    box(
+      "basement side vent",
+      width / 2 + 0.06,
+      0.55,
+      0,
+      0.08,
+      0.65,
+      1.1,
+      materials.trim,
+      g
+    );
   }
 
-  addCollider(x, z, 5.1, 4.1);
+  // =========================================
+  // FRONT PORCH
+  // =========================================
 
-  const doorPoint = new THREE.Vector3(x, 1.2, z - 5.5);
+  const porchWidth = type.name === "LUXURY" ? 6.5 : 5.5;
+
+  box(
+    "porch",
+    0, 0.18, frontZ - 0.7,
+    porchWidth, 0.25, 2,
+    materials.sidewalk,
+    g
+  );
+
+  for (const px of [-porchWidth / 2 + 0.5, porchWidth / 2 - 0.5]) {
+    box(
+      "porch post",
+      px, 1.4, frontZ - 1.4,
+      0.16, 2.6, 0.16,
+      materials.trim,
+      g
+    );
+  }
+
+  // =========================================
+  // COLLISION
+  // =========================================
+
+  addCollider(
+    x,
+    z,
+    width / 2 + 0.1,
+    depth / 2 + 0.1
+  );
+
+  // =========================================
+  // FRONT DOOR INTERACTION
+  // =========================================
+
+  const doorPoint = new THREE.Vector3(
+    x,
+    1.2,
+    z + frontZ - 1.5
+  );
 
   interactables.push({
     position: doorPoint,
     radius: 2.7,
     label: `Inspect HOUSE ${String(index + 1).padStart(2, "0")}`,
     action: () => {
-      showMessage("The door is locked. Look around the property for something useful.");
+      showMessage(
+        "The door is locked. Look around the property for something useful."
+      );
     }
   });
 
