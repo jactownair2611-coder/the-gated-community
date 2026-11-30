@@ -73,6 +73,7 @@ const keys = {};
 const colliders = [];
 const interactables = [];
 const pickups = [];
+const monsterHouses = [];
 
 let flashlightOn = true;
 let battery = 100;
@@ -85,6 +86,10 @@ let monsterAlert = 0;
 let monsterState = "patrol";
 let monsterTarget = new THREE.Vector3();
 let lastMonsterMessage = 0;
+let monsterHouseTarget = null;
+let monsterHousePhase = 0;
+let monsterHouseWait = 0;
+let monsterPreviousHouse = -1;
 let inventory = [];
 let messageTimer = 0;
 
@@ -454,6 +459,38 @@ function buildHouse(x, z, index) {
 
   let doorOpen = false;
 
+const monsterHouse = {
+  streetZ: z < -22 ? -22 : 25,
+
+  street: new THREE.Vector3(
+    0, 0, z < -22 ? -22 : 25
+  ),
+
+  crossStreet: new THREE.Vector3(
+    x, 0, z < -22 ? -22 : 25
+  ),
+
+  outside: new THREE.Vector3(
+    x, 0, z + frontZ - 2
+  ),
+
+  inside: new THREE.Vector3(
+    x, 0, z + frontZ + 1.7
+  ),
+
+  center: new THREE.Vector3(
+    x, 0, 0.5
+  ),
+
+  setDoor(open) {
+    doorOpen = open;
+    doorPivot.rotation.y = open ? -Math.PI / 2 : 0;
+    doorCollider.active = !open;
+  }
+};
+
+monsterHouses.push(monsterHouse);
+
   // =========================================
   // FRONT WINDOWS
   // =========================================
@@ -651,20 +688,14 @@ function buildHouse(x, z, index) {
     label: `Open HOUSE ${String(index + 1).padStart(2, "0")}`,
 
     action: () => {
-      doorOpen = !doorOpen;
+  monsterHouse.setDoor(!doorOpen);
 
-      doorPivot.rotation.y = doorOpen
-        ? -Math.PI / 2
-        : 0;
-
-      doorCollider.active = !doorOpen;
-
-      showMessage(
-        doorOpen
-          ? "The front door creaks open..."
-          : "You quietly close the front door."
-      );
-    }
+  showMessage(
+    doorOpen
+      ? "You quietly close the front door."
+      : "The front door creaks open..."
+  );
+}
   });
 
   return g;
@@ -1457,30 +1488,74 @@ function updateMonster(dt, time) {
     monsterState = "patrol";
   }
 
-  // ========================================
-  // CHOOSE DESTINATION
-  // ========================================
+ // ========================================
+// SMART NEIGHBORHOOD SEARCH AI
+// ========================================
 
-  if (monsterState === "chase") {
-    monsterTarget.copy(player.pos);
-    monsterTarget.y = 0;
+if (monsterState === "chase") {
+  monsterTarget.copy(player.pos);
+  monsterTarget.y = 0;
+}
+
+else if (monsterState === "investigate") {
+  monsterTarget.copy(creatureLastSeen);
+  monsterTarget.y = 0;
+}
+
+else {
+  // Select a new house when the previous search is complete.
+  if (!monsterHouseTarget && monsterHouses.length > 0) {
+    let nextIndex;
+
+    do {
+      nextIndex = Math.floor(
+        Math.random() * monsterHouses.length
+      );
+    } while (
+      nextIndex === monsterPreviousHouse &&
+      monsterHouses.length > 1
+    );
+
+    monsterPreviousHouse = nextIndex;
+    monsterHouseTarget = monsterHouses[nextIndex];
+    monsterHousePhase = 0;
+    monsterHouseWait = 0;
   }
 
-  else if (monsterState === "investigate") {
-    monsterTarget.copy(creatureLastSeen);
-    monsterTarget.y = 0;
-  }
+  if (monsterHouseTarget) {
+    const h = monsterHouseTarget;
 
-  else {
-    const t = time * 0.00016;
+    // 0: Find the street.
+    // 1: Walk along the street toward the property.
+    // 2: Approach the front door.
+    // 3: Enter the house.
+    // 4: Search the interior.
+    // 5: Wait and listen.
+    // 6: Leave the house.
 
-    monsterTarget.set(
-      Math.sin(t) * 27,
-      0,
-      -28 + Math.cos(t * 0.7) * 18
+    const searchPoints = [
+      h.street,
+      h.crossStreet,
+      h.outside,
+      h.inside,
+      h.center,
+      h.center,
+      h.outside
+    ];
+
+    if (monsterHousePhase === 5) {
+      monsterHouseWait -= dt;
+
+      if (monsterHouseWait <= 0) {
+        monsterHousePhase = 6;
+      }
+    }
+
+    monsterTarget.copy(
+      searchPoints[monsterHousePhase]
     );
   }
-
+}
   // ========================================
   // MOVEMENT
   // ========================================
@@ -1489,11 +1564,44 @@ function updateMonster(dt, time) {
   const dz = monsterTarget.z - monster.position.z;
 
   const len = Math.hypot(dx, dz);
+// Advance the house-search routine.
+if (
+  monsterState === "patrol" &&
+  monsterHouseTarget &&
+  len < 0.85
+) {
+  const h = monsterHouseTarget;
 
+  if (monsterHousePhase === 2) {
+    // Open the door before entering.
+    h.setDoor(true);
+    monsterHousePhase = 3;
+  }
+
+  else if (monsterHousePhase === 3) {
+    monsterHousePhase = 4;
+  }
+
+  else if (monsterHousePhase === 4) {
+    monsterHouseWait = 2 + Math.random() * 5;
+    monsterHousePhase = 5;
+  }
+
+  else if (monsterHousePhase === 6) {
+    // Leave the property and close its door.
+    h.setDoor(false);
+    monsterHouseTarget = null;
+    monsterHousePhase = 0;
+  }
+
+  else {
+    monsterHousePhase++;
+  }
+}
   const speed =
     monsterState === "chase" ? 3.8 :
     monsterState === "investigate" ? 1.8 :
-    0.8;
+    1.5;
 
   if (len > 0.3) {
     monster.position.x += dx / len * speed * dt;
