@@ -1,0 +1,1125 @@
+
+import * as THREE from "three";
+
+// ============================================
+// THE GATED COMMUNITY
+// MAIN GAME ENGINE - VERSION 0.1
+// ============================================
+
+// SCENE
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x080b10);
+scene.fog = new THREE.FogExp2(0x080b10, 0.012);
+
+const camera = new THREE.PerspectiveCamera(
+  75, innerWidth / innerHeight, 0.1, 250
+);
+camera.rotation.order = "YXZ";
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+
+document.querySelector("#game").prepend(renderer.domElement);
+
+// ============================================
+// LIGHTING
+// ============================================
+
+scene.add(new THREE.HemisphereLight(0x9ca9c0, 0x171a18, 0.75));
+
+const moon = new THREE.DirectionalLight(0x9eabc8, 1.15);
+moon.position.set(-35, 55, 25);
+moon.castShadow = true;
+moon.shadow.mapSize.set(2048, 2048);
+moon.shadow.camera.left = -75;
+moon.shadow.camera.right = 75;
+moon.shadow.camera.top = 75;
+moon.shadow.camera.bottom = -75;
+scene.add(moon);
+
+// ============================================
+// PLAYER
+// ============================================
+
+const player = {
+  pos: new THREE.Vector3(0, 1.7, 23),
+  yaw: 0,
+  pitch: 0,
+  speed: 5.2
+};
+
+const keys = {};
+const colliders = [];
+const interactables = [];
+const pickups = [];
+
+let flashlightOn = true;
+let battery = 100;
+let gameStarted = false;
+let paused = false;
+let gateOpen = false;
+let hasGateKey = false;
+let discoveredCode = false;
+let monsterAlert = 0;
+let monsterState = "patrol";
+let monsterTarget = new THREE.Vector3();
+let lastMonsterMessage = 0;
+let inventory = [];
+let messageTimer = 0;
+
+// ============================================
+// MATERIALS AND BUILDING HELPERS
+// ============================================
+
+const mat = (color, roughness = 0.9, extra = {}) =>
+  new THREE.MeshStandardMaterial({
+    color,
+    roughness,
+    ...extra
+  });
+
+const materials = {
+  grass: mat(0x18251d),
+  road: mat(0x24282b),
+  sidewalk: mat(0x55585a),
+  wallA: mat(0x77766f),
+  wallB: mat(0x686d70),
+  roof: mat(0x252a30),
+  trim: mat(0xb7b3a8),
+  glass: new THREE.MeshStandardMaterial({
+    color: 0x101a22,
+    emissive: 0x18232b,
+    emissiveIntensity: 0.32,
+    roughness: 0.25
+  }),
+  wood: mat(0x382a22),
+  metal: mat(0x353b40, 0.55, {
+    metalness: 0.55
+  }),
+  leaf: mat(0x15271d),
+  trunk: mat(0x382b20),
+  white: mat(0xd0d0c7)
+};
+
+function box(name, x, y, z, sx, sy, sz, material, parent = scene, cast = true, receive = true) {
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(sx, sy, sz),
+    material
+  );
+
+  mesh.name = name;
+  mesh.position.set(x, y, z);
+  mesh.castShadow = cast;
+  mesh.receiveShadow = receive;
+  parent.add(mesh);
+
+  return mesh;
+}
+
+function addCollider(x, z, sx, sz) {
+  colliders.push({ x, z, sx, sz });
+}
+
+// ============================================
+// TREES
+// ============================================
+
+function addTree(x, z, scale = 1) {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+  scene.add(group);
+
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(
+      0.22 * scale,
+      0.34 * scale,
+      2.3 * scale,
+      7
+    ),
+    materials.trunk
+  );
+
+  trunk.position.y = 1.15 * scale;
+  trunk.castShadow = true;
+  group.add(trunk);
+
+  for (let i = 0; i < 3; i++) {
+    const crown = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(
+        (1.35 - i * 0.16) * scale,
+        1
+      ),
+      materials.leaf
+    );
+
+    crown.position.set(
+      0,
+      (2.5 + i * 0.65) * scale,
+      0
+    );
+
+    crown.castShadow = true;
+    group.add(crown);
+  }
+
+  addCollider(x, z, 0.8 * scale, 0.8 * scale);
+}
+
+// ============================================
+// STREETLIGHTS
+// ============================================
+
+function addLamp(x, z) {
+  const pole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.07, 0.1, 5.5, 8),
+    materials.metal
+  );
+
+  pole.position.set(x, 2.75, z);
+  pole.castShadow = true;
+  scene.add(pole);
+
+  const bulb = new THREE.PointLight(
+    0xffdca8, 13, 15, 2
+  );
+
+  bulb.position.set(x, 5.35, z);
+  scene.add(bulb);
+
+  const shade = new THREE.Mesh(
+    new THREE.BoxGeometry(0.65, 0.12, 0.3),
+    mat(0x34383b)
+  );
+
+  shade.position.set(x, 5.4, z);
+  scene.add(shade);
+}
+
+// ============================================
+// HOUSES
+// ============================================
+
+function buildHouse(x, z, index) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  scene.add(g);
+
+  const wallMat = index % 2
+    ? materials.wallA
+    : materials.wallB;
+
+  box("house body", 0, 2.1, 0, 10, 4.2, 8, wallMat, g);
+
+  const roof = new THREE.Mesh(
+    new THREE.ConeGeometry(7.1, 2.5, 4),
+    materials.roof
+  );
+
+  roof.rotation.y = Math.PI / 4;
+  roof.position.set(0, 5.35, 0);
+  roof.scale.set(1, 1, 0.78);
+  roof.castShadow = true;
+  g.add(roof);
+
+  box("front door", 0, 1.25, -4.06, 1.35, 2.5, 0.12, materials.wood, g);
+
+  const knob = new THREE.Mesh(
+    new THREE.SphereGeometry(0.07, 8, 8),
+    mat(0xb99a60, 0.4, { metalness: 0.6 })
+  );
+
+  knob.position.set(0.48, 1.2, -4.16);
+  g.add(knob);
+
+  for (const wx of [-3.1, 3.1]) {
+    box("window", wx, 2.55, -4.07, 1.8, 1.25, 0.08, materials.glass, g);
+    box("window divider", wx, 2.55, -4.13, 0.06, 1.3, 0.04, materials.trim, g);
+    box("window sill", wx, 1.88, -4.15, 2, 0.12, 0.18, materials.trim, g);
+  }
+
+  box("porch", 0, 0.18, -4.75, 5.5, 0.25, 2, materials.sidewalk, g);
+
+  for (const px of [-2.3, 2.3]) {
+    box("porch post", px, 1.4, -5.45, 0.16, 2.6, 0.16, materials.trim, g);
+  }
+
+  addCollider(x, z, 5.1, 4.1);
+
+  const doorPoint = new THREE.Vector3(x, 1.2, z - 5.5);
+
+  interactables.push({
+    position: doorPoint,
+    radius: 2.7,
+    label: `Inspect HOUSE ${String(index + 1).padStart(2, "0")}`,
+    action: () => {
+      showMessage("The door is locked. Look around the property for something useful.");
+    }
+  });
+
+  return g;
+}
+
+// ============================================
+// CARS
+// ============================================
+
+function addCar(x, z, color) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  scene.add(g);
+
+  box("car body", 0, 0.75, 0, 3.4, 1.1, 5.8, mat(color), g);
+  box("car cabin", 0, 1.55, -0.35, 2.7, 0.85, 2.8, materials.glass, g);
+
+  for (const wx of [-1.55, 1.55]) {
+    for (const wz of [-1.8, 1.8]) {
+      const wheel = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.48, 0.48, 0.28, 12),
+        mat(0x101113)
+      );
+
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(wx, 0.48, wz);
+      g.add(wheel);
+    }
+  }
+
+  addCollider(x, z, 2, 3.1);
+}
+
+// ============================================
+// NEIGHBORHOOD MAP
+// ============================================
+
+function buildWorld() {
+  box("ground", 0, -0.3, 0, 150, 0.5, 150, materials.grass, scene, false);
+
+  box("main road", 0, -0.02, 0, 18, 0.12, 130, materials.road, scene, false);
+
+  box("cross road", 0, -0.01, -22, 118, 0.13, 12, materials.road, scene, false);
+  box("cross road", 0, -0.01, 25, 118, 0.13, 12, materials.road, scene, false);
+
+  for (let z = -60; z <= 60; z += 5) {
+    box("lane dash", 0, 0.055, z, 0.18, 0.015, 2.3, mat(0xaaa99a), scene, false, false);
+  }
+
+  for (const x of [-15, 15]) {
+    box("sidewalk", x, 0.02, 0, 3, 0.16, 125, materials.sidewalk, scene, false);
+  }
+
+  const plots = [
+    [-29, -42], [-29, -7], [-29, 42],
+    [29, -42], [29, -7], [29, 42],
+    [-49, -42], [-49, -7], [-49, 42],
+    [49, -42], [49, -7], [49, 42]
+  ];
+
+  plots.forEach(([x, z], i) => buildHouse(x, z, i));
+
+  // CLUBHOUSE
+  box("clubhouse", 0, 1.8, -48, 13, 3.6, 9, mat(0x77746a));
+  box("clubhouse roof", 0, 4, -48, 14, 0.35, 10, materials.roof);
+  box("clubhouse sign", 0, 2.8, -43.35, 5, 0.7, 0.12, mat(0x202a30));
+
+  // SWIMMING POOL
+  const pool = new THREE.Mesh(
+    new THREE.BoxGeometry(12, 0.15, 7),
+    new THREE.MeshStandardMaterial({
+      color: 0x173b50,
+      metalness: 0.2,
+      roughness: 0.2
+    })
+  );
+
+  pool.position.set(0, 0.02, -61);
+  scene.add(pool);
+
+  // COMMUNITY FENCE
+  for (let x = -66; x <= 66; x += 3) {
+    if (Math.abs(x) < 7) continue;
+
+    box("perimeter fence", x, 1.25, 65, 0.12, 2.5, 0.12, materials.metal);
+  }
+
+  // GATE PILLARS
+  for (const x of [-7, 7]) {
+    box("gate pillar", x, 2.3, 65, 0.8, 4.6, 0.8, mat(0x55585b));
+  }
+
+  // GATE BARS
+  for (let x = -6; x <= 6; x += 1.1) {
+    box("gate bar", x, 1.8, 65, 0.12, 3.5, 0.12, materials.metal);
+  }
+
+  box("gate header", 0, 4.1, 65, 14.5, 0.35, 0.55, materials.metal);
+  box("gate sign", 0, 4.65, 64.7, 6, 0.8, 0.18, mat(0x111719));
+
+  const gateLight = new THREE.PointLight(0xffc985, 8, 12);
+  gateLight.position.set(0, 5.4, 63);
+  scene.add(gateLight);
+
+  interactables.push({
+    position: new THREE.Vector3(0, 1.5, 61),
+    radius: 3.3,
+    label: "Use community gate keypad",
+    action: openGatePanel
+  });
+
+  // TREES
+  const treeLocations = [
+    [-20, -58, 1.2],
+    [20, -58, 1.1],
+    [-20, 57, 1],
+    [20, 57, 1],
+    [-60, 0, 1.3],
+    [60, 0, 1.3],
+    [-4, -34, 0.8],
+    [5, 35, 0.9],
+    [-57, -25, 1],
+    [57, 25, 1]
+  ];
+
+  treeLocations.forEach(([x, z, s]) => addTree(x, z, s));
+
+  // STREETLIGHTS
+  [
+    [-12, -28],
+    [12, -28],
+    [-12, 28],
+    [12, 28],
+    [-12, 0],
+    [12, 0]
+  ].forEach(([x, z]) => addLamp(x, z));
+
+  // PARKED CARS
+  addCar(-21, 15, 0x353d45);
+  addCar(21, -15, 0x4b4140);
+}
+
+buildWorld();
+
+// ============================================
+// THE MONSTER
+// TALL, THIN BODY AND OVERSIZED PALE FACE
+// ============================================
+
+const monster = new THREE.Group();
+scene.add(monster);
+monster.position.set(0, 0, -32);
+
+const skin = mat(0xb8b8b2);
+const dark = mat(0x030304);
+const bodyMat = mat(0x111214);
+
+function ellipsoid(parent, x, y, z, sx, sy, sz, material) {
+  const m = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 20, 16),
+    material
+  );
+
+  m.position.set(x, y, z);
+  m.scale.set(sx, sy, sz);
+  m.castShadow = true;
+  parent.add(m);
+
+  return m;
+}
+
+// BODY
+const torso = ellipsoid(
+  monster, 0, 2.5, 0,
+  0.42, 1.25, 0.28, bodyMat
+);
+
+ellipsoid(
+  monster, 0, 3.55, 0,
+  0.16, 0.45, 0.16, bodyMat
+);
+
+// HEAD
+const head = new THREE.Group();
+head.position.set(0, 4.15, 0);
+monster.add(head);
+
+ellipsoid(head, 0, 0, 0, 0.68, 0.78, 0.56, skin);
+
+// LARGE BLACK EYES
+ellipsoid(head, -0.29, 0.12, -0.48, 0.28, 0.32, 0.12, dark);
+ellipsoid(head, 0.29, 0.12, -0.48, 0.28, 0.32, 0.12, dark);
+
+// EYE CENTERS
+ellipsoid(head, -0.29, 0.12, -0.59, 0.085, 0.12, 0.045, mat(0x09090a));
+ellipsoid(head, 0.29, 0.12, -0.59, 0.085, 0.12, 0.045, mat(0x09090a));
+
+// NOSE
+ellipsoid(head, 0, -0.19, -0.53, 0.16, 0.22, 0.13, skin);
+
+// WIDE MOUTH
+ellipsoid(head, 0, -0.52, -0.39, 0.36, 0.5, 0.17, dark);
+ellipsoid(head, 0, -0.48, -0.52, 0.26, 0.38, 0.045, mat(0x050506));
+
+// ARMS AND LEGS
+for (const side of [-1, 1]) {
+  const arm = ellipsoid(
+    monster, side * 0.58, 2.45, 0,
+    0.17, 1.15, 0.18, bodyMat
+  );
+
+  arm.rotation.z = side * -0.08;
+
+  ellipsoid(
+    monster, side * 0.6, 1.25, -0.02,
+    0.14, 0.22, 0.14, skin
+  );
+
+  const leg = ellipsoid(
+    monster, side * 0.22, 0.65, 0,
+    0.18, 0.75, 0.2, bodyMat
+  );
+
+  leg.rotation.z = side * -0.04;
+}
+
+monster.scale.setScalar(1.08);
+
+// ============================================
+// RANDOMIZED COLLECTIBLES
+// ============================================
+
+const gateCode = String(
+  Math.floor(1000 + Math.random() * 9000)
+);
+
+function addPickup(type, label, x, z, color = 0xd4b56e) {
+  const m = new THREE.Mesh(
+    new THREE.BoxGeometry(0.42, 0.16, 0.25),
+    mat(color, 0.45, {
+      emissive: color,
+      emissiveIntensity: 0.25
+    })
+  );
+
+  m.position.set(x, 0.65, z);
+  m.rotation.y = Math.random() * Math.PI;
+  m.castShadow = true;
+  scene.add(m);
+
+  pickups.push({
+    mesh: m,
+    type,
+    label,
+    collected: false,
+    home: new THREE.Vector3(x, 0.65, z)
+  });
+}
+
+addPickup("gateKey", "Community gate key", -29, -39, 0xd2a84b);
+addPickup("codeClue", "Handwritten code clue", 29, -4, 0xbac6c9);
+addPickup("battery", "Flashlight battery", -49, 39, 0x78b5a0);
+addPickup("note", "Torn note", 49, 39, 0xbac6c9);
+
+// ============================================
+// FLASHLIGHT
+// ============================================
+
+const flashlight = new THREE.SpotLight(
+  0xe5edff, 55, 32, Math.PI / 7, 0.35, 1.4
+);
+
+flashlight.castShadow = true;
+flashlight.shadow.mapSize.set(1024, 1024);
+scene.add(flashlight);
+scene.add(flashlight.target);
+
+const ambientFlash = new THREE.PointLight(
+  0xdce8ff, 0.5, 3
+);
+
+scene.add(ambientFlash);
+
+// ============================================
+// USER INTERFACE
+// ============================================
+
+const startScreen = document.querySelector("#start-screen");
+const pauseScreen = document.querySelector("#pause-screen");
+const endScreen = document.querySelector("#end-screen");
+const codePanel = document.querySelector("#code-panel");
+
+const promptEl = document.querySelector("#prompt");
+const messageEl = document.querySelector("#message");
+const batteryEl = document.querySelector("#battery");
+const inventoryEl = document.querySelector("#inventory");
+const objectiveEl = document.querySelector("#objective");
+const codeInput = document.querySelector("#code-input");
+
+function showMessage(text, duration = 3.2) {
+  messageEl.textContent = text;
+  messageEl.classList.add("show");
+  messageTimer = duration;
+}
+
+function updateHUD() {
+  batteryEl.innerHTML =
+    `FLASHLIGHT <b>${Math.max(0, Math.round(battery))}%</b>`;
+
+  inventoryEl.innerHTML =
+    `INVENTORY <b>${inventory.length ? inventory.join(", ") : "Empty"}</b>`;
+
+  objectiveEl.textContent = gateOpen
+    ? "OBJECTIVE: Gate unlocked. Escape!"
+    : `OBJECTIVE: Find the gate key ${hasGateKey ? "✓" : "·"} and access code ${discoveredCode ? "✓" : "·"}.`;
+}
+
+// ============================================
+// GATE KEYPAD
+// ============================================
+
+function openGatePanel() {
+  if (gateOpen) {
+    showMessage("The gate is already open. Run through!");
+    return;
+  }
+
+  codePanel.classList.remove("hidden");
+  codeInput.value = "";
+
+  document.querySelector("#code-feedback").textContent = "";
+
+  document.exitPointerLock?.();
+  codeInput.focus();
+}
+
+document.querySelector("#close-code").addEventListener("click", () => {
+  codePanel.classList.add("hidden");
+
+  if (gameStarted && !paused) {
+    renderer.domElement.requestPointerLock();
+  }
+});
+
+document.querySelector("#submit-code").addEventListener("click", () => {
+  const entered = codeInput.value.trim();
+
+  if (!hasGateKey) {
+    document.querySelector("#code-feedback").textContent =
+      "The keypad is offline. You need the gate key.";
+    return;
+  }
+
+  if (!discoveredCode) {
+    document.querySelector("#code-feedback").textContent =
+      "You don't know the access code yet.";
+    return;
+  }
+
+  if (entered === gateCode) {
+    gateOpen = true;
+    codePanel.classList.add("hidden");
+
+    showMessage("ACCESS GRANTED. THE GATE IS OPEN!");
+
+    scene.children
+      .filter(o => o.name === "gate bar")
+      .forEach(o => scene.remove(o));
+
+    updateHUD();
+    renderer.domElement.requestPointerLock();
+  } else {
+    document.querySelector("#code-feedback").textContent =
+      "Incorrect code.";
+  }
+});
+
+codeInput.addEventListener("keydown", e => {
+  if (e.key === "Enter") {
+    document.querySelector("#submit-code").click();
+  }
+});
+
+// ============================================
+// GAME START AND PAUSE
+// ============================================
+
+function startGame() {
+  gameStarted = true;
+  paused = false;
+
+  startScreen.classList.add("hidden");
+  pauseScreen.classList.add("hidden");
+
+  renderer.domElement.requestPointerLock();
+}
+
+document.querySelector("#start-button")
+  .addEventListener("click", startGame);
+
+document.querySelector("#resume-button")
+  .addEventListener("click", () => {
+    paused = false;
+    pauseScreen.classList.add("hidden");
+    renderer.domElement.requestPointerLock();
+  });
+
+document.querySelector("#restart-button")
+  .addEventListener("click", () => location.reload());
+
+document.addEventListener("pointerlockchange", () => {
+  if (
+    !document.pointerLockElement &&
+    gameStarted &&
+    !gateOpen &&
+    codePanel.classList.contains("hidden")
+  ) {
+    paused = true;
+    pauseScreen.classList.remove("hidden");
+  }
+});
+
+// ============================================
+// INPUT CONTROLS
+// ============================================
+
+document.addEventListener("keydown", e => {
+  keys[e.code] = true;
+
+  if (
+    e.code === "Escape" &&
+    gameStarted &&
+    !gateOpen &&
+    codePanel.classList.contains("hidden")
+  ) {
+    if (document.pointerLockElement) {
+      document.exitPointerLock();
+    } else {
+      paused = false;
+      pauseScreen.classList.add("hidden");
+      renderer.domElement.requestPointerLock();
+    }
+  }
+
+  if (e.code === "KeyF" && gameStarted && !paused) {
+    flashlightOn = !flashlightOn;
+
+    showMessage(
+      flashlightOn ? "Flashlight on." : "Flashlight off."
+    );
+  }
+
+  if (
+    e.code === "KeyE" &&
+    gameStarted &&
+    !paused &&
+    codePanel.classList.contains("hidden")
+  ) {
+    interact();
+  }
+});
+
+document.addEventListener("keyup", e => {
+  keys[e.code] = false;
+});
+
+document.addEventListener("mousemove", e => {
+  if (!document.pointerLockElement || paused) return;
+
+  player.yaw -= e.movementX * 0.0022;
+  player.pitch -= e.movementY * 0.0022;
+
+  player.pitch = THREE.MathUtils.clamp(
+    player.pitch, -1.35, 1.35
+  );
+});
+
+// ============================================
+// COLLISION DETECTION
+// ============================================
+
+function canMoveTo(x, z) {
+  if (x < -70 || x > 70 || z < -70 || z > 72) {
+    return false;
+  }
+
+  if (!gateOpen && Math.abs(x) < 7 && z > 61) {
+    return false;
+  }
+
+  for (const c of colliders) {
+    const closestX = THREE.MathUtils.clamp(
+      x, c.x - c.sx, c.x + c.sx
+    );
+
+    const closestZ = THREE.MathUtils.clamp(
+      z, c.z - c.sz, c.z + c.sz
+    );
+
+    if (
+      (x - closestX) ** 2 +
+      (z - closestZ) ** 2 < 0.55 ** 2
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+// ============================================
+// INTERACTION SYSTEM
+// ============================================
+
+function interact() {
+  const p = new THREE.Vector3(
+    player.pos.x, 0, player.pos.z
+  );
+
+  let nearest = null;
+  let nearestD = 3.2;
+
+  for (const item of interactables) {
+    const d = p.distanceTo(
+      new THREE.Vector3(
+        item.position.x, 0, item.position.z
+      )
+    );
+
+    if (d < item.radius && d < nearestD) {
+      nearest = item;
+      nearestD = d;
+    }
+  }
+
+  for (const item of pickups) {
+    if (item.collected) continue;
+
+    const d = p.distanceTo(
+      new THREE.Vector3(
+        item.mesh.position.x, 0, item.mesh.position.z
+      )
+    );
+
+    if (d < 2.3 && d < nearestD) {
+      nearest = {
+        label: `Pick up ${item.label}`,
+        action: () => collect(item)
+      };
+
+      nearestD = d;
+    }
+  }
+
+  if (nearest) {
+    nearest.action();
+  } else {
+    showMessage("Nothing nearby to interact with.");
+  }
+}
+
+// ============================================
+// PICKUP COLLECTION
+// ============================================
+
+function collect(item) {
+  item.collected = true;
+  scene.remove(item.mesh);
+
+  if (item.type === "gateKey") {
+    hasGateKey = true;
+    inventory.push("Gate key");
+    showMessage("You found the community gate key.");
+  }
+
+  if (item.type === "codeClue") {
+    discoveredCode = true;
+    inventory.push("Code clue");
+
+    showMessage(
+      `The note reveals the gate code: ${gateCode}`
+    );
+  }
+
+  if (item.type === "battery") {
+    battery = Math.min(100, battery + 45);
+    showMessage("Flashlight battery +45%.");
+  }
+
+  if (item.type === "note") {
+    inventory.push("Torn note");
+
+    showMessage(
+      "The note reads: The gate is the only way out. Don't let it see you."
+    );
+  }
+
+  updateHUD();
+}
+
+// ============================================
+// MONSTER AI
+// ============================================
+
+function updateMonster(dt, time) {
+  const distance = monster.position.distanceTo(player.pos);
+
+  const playerMoving =
+    keys.KeyW || keys.KeyA ||
+    keys.KeyS || keys.KeyD;
+
+  if (
+    distance < 22 &&
+    (playerMoving || flashlightOn)
+  ) {
+    monsterAlert = Math.min(1, monsterAlert + dt * 0.55);
+  } else {
+    monsterAlert = Math.max(0, monsterAlert - dt * 0.18);
+  }
+
+  if (distance < 13 || monsterAlert > 0.75) {
+    monsterState = "chase";
+  } else {
+    monsterState = "patrol";
+  }
+
+  if (monsterState === "chase") {
+    monsterTarget.copy(player.pos);
+    monsterTarget.y = 0;
+  } else {
+    const t = time * 0.00016;
+
+    monsterTarget.set(
+      Math.sin(t) * 27,
+      0,
+      -28 + Math.cos(t * 0.7) * 18
+    );
+  }
+
+  const dx = monsterTarget.x - monster.position.x;
+  const dz = monsterTarget.z - monster.position.z;
+
+  const len = Math.hypot(dx, dz);
+
+  const speed = monsterState === "chase"
+    ? 3.45
+    : 1.15;
+
+  if (len > 0.2) {
+    monster.position.x += dx / len * speed * dt;
+    monster.position.z += dz / len * speed * dt;
+
+    monster.rotation.y = Math.atan2(dx, dz);
+  }
+
+  const bob = Math.sin(time * 0.004) * 0.035;
+
+  head.position.y = 4.15 + bob;
+  torso.rotation.z = Math.sin(time * 0.003) * 0.025;
+
+  if (
+    distance < 1.35 &&
+    time - lastMonsterMessage > 2200
+  ) {
+    lastMonsterMessage = time;
+
+    showMessage("IT FOUND YOU. RUN!", 2.5);
+
+    // Temporary prototype fail state.
+    player.pos.set(0, 1.7, 23);
+    player.yaw = 0;
+    player.pitch = 0;
+
+    monster.position.set(0, 0, -32);
+    monsterAlert = 0;
+  }
+}
+
+// ============================================
+// MAIN GAME UPDATE
+// ============================================
+
+function update(dt, time) {
+  if (
+    !gameStarted ||
+    paused ||
+    !document.pointerLockElement
+  ) return;
+
+  const forward = new THREE.Vector3(
+    -Math.sin(player.yaw),
+    0,
+    -Math.cos(player.yaw)
+  );
+
+  const right = new THREE.Vector3(
+    Math.cos(player.yaw),
+    0,
+    -Math.sin(player.yaw)
+  );
+
+  let move = new THREE.Vector3();
+
+  if (keys.KeyW) move.add(forward);
+  if (keys.KeyS) move.sub(forward);
+  if (keys.KeyD) move.add(right);
+  if (keys.KeyA) move.sub(right);
+
+  if (move.lengthSq() > 0) {
+    move.normalize();
+  }
+
+  const crouch =
+    !!keys.ControlLeft || !!keys.ControlRight;
+
+  const sprint =
+    !!keys.ShiftLeft || !!keys.ShiftRight;
+
+  const speed = crouch
+    ? 2.25
+    : sprint
+      ? 7.2
+      : player.speed;
+
+  const nx = player.pos.x + move.x * speed * dt;
+  const nz = player.pos.z + move.z * speed * dt;
+
+  if (canMoveTo(nx, player.pos.z)) {
+    player.pos.x = nx;
+  }
+
+  if (canMoveTo(player.pos.x, nz)) {
+    player.pos.z = nz;
+  }
+
+  player.pos.y = crouch ? 1.05 : 1.7;
+
+  camera.position.copy(player.pos);
+  camera.rotation.set(player.pitch, player.yaw, 0);
+
+  // FLASHLIGHT FOLLOWS CAMERA
+  flashlight.position.copy(camera.position);
+
+  const direction = new THREE.Vector3(0, 0, -1)
+    .applyEuler(camera.rotation);
+
+  flashlight.target.position
+    .copy(camera.position)
+    .add(direction.multiplyScalar(12));
+
+  flashlight.visible = flashlightOn && battery > 0;
+
+  ambientFlash.position.copy(camera.position);
+  ambientFlash.visible = flashlightOn && battery > 0;
+
+  if (flashlightOn && battery > 0) {
+    battery = Math.max(0, battery - dt * 0.12);
+  }
+
+  if (battery <= 0) {
+    flashlightOn = false;
+  }
+
+  // UPDATE MONSTER
+  updateMonster(dt, time);
+
+  // INTERACTION PROMPT
+  let nearestLabel = "";
+  const here = new THREE.Vector3(
+    player.pos.x, 0, player.pos.z
+  );
+
+  let nearest = 3.1;
+
+  for (const item of interactables) {
+    const d = here.distanceTo(
+      new THREE.Vector3(
+        item.position.x, 0, item.position.z
+      )
+    );
+
+    if (d < item.radius && d < nearest) {
+      nearest = d;
+      nearestLabel = item.label;
+    }
+  }
+
+  // PICKUPS
+  for (const item of pickups) {
+    if (item.collected) continue;
+
+    const d = here.distanceTo(
+      new THREE.Vector3(
+        item.mesh.position.x, 0, item.mesh.position.z
+      )
+    );
+
+    if (d < 2.3 && d < nearest) {
+      nearest = d;
+      nearestLabel = `Pick up ${item.label}`;
+    }
+
+    item.mesh.rotation.y += dt * 0.7;
+
+    item.mesh.position.y =
+      0.65 + Math.sin(time * 0.002 + item.home.x) * 0.08;
+  }
+
+  promptEl.textContent = nearestLabel
+    ? `[E] ${nearestLabel}`
+    : "";
+
+  // MESSAGE TIMER
+  if (messageTimer > 0) {
+    messageTimer -= dt;
+
+    if (messageTimer <= 0) {
+      messageEl.classList.remove("show");
+    }
+  }
+
+  updateHUD();
+
+  // ESCAPE
+  if (gateOpen && player.pos.z > 68) {
+    endScreen.classList.remove("hidden");
+    document.exitPointerLock();
+  }
+}
+
+// ============================================
+// GAME LOOP
+// ============================================
+
+const clock = new THREE.Clock();
+
+function animate(time) {
+  requestAnimationFrame(animate);
+
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  update(dt, time);
+
+  renderer.render(scene, camera);
+}
+
+animate(0);
+
+// ============================================
+// WINDOW RESIZE
+// ============================================
+
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+showMessage(
+  "Find the gate key and the hidden access code.",
+  5
+);
