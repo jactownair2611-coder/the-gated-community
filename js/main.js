@@ -224,77 +224,125 @@ function addLamp(x, z) {
 // ============================================
 
 
+
 function buildHouse(x, z, index) {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
   scene.add(g);
 
-  // =========================================
-  // RANDOMIZED HOUSE TYPES
-  // =========================================
-
-  const houseType = index % 4;
-
   const types = [
-    {
-      name: "ONE-STORY",
-      width: 10,
-      depth: 8,
-      floors: 1,
-      basement: false
-    },
-    {
-      name: "TWO-STORY",
-      width: 10,
-      depth: 8,
-      floors: 2,
-      basement: false
-    },
-    {
-      name: "BASEMENT",
-      width: 10,
-      depth: 8,
-      floors: 1,
-      basement: true
-    },
-    {
-      name: "LUXURY",
-      width: 12,
-      depth: 9,
-      floors: 2,
-      basement: false
-    }
+    { name: "ONE-STORY", width: 10, depth: 8, floors: 1, basement: false },
+    { name: "TWO-STORY", width: 10, depth: 8, floors: 2, basement: false },
+    { name: "BASEMENT", width: 10, depth: 8, floors: 1, basement: true },
+    { name: "LUXURY", width: 12, depth: 9, floors: 2, basement: false }
   ];
 
-  const type = types[houseType];
-
+  const type = types[index % 4];
   const width = type.width;
   const depth = type.depth;
   const frontZ = -depth / 2;
+  const wallThickness = 0.35;
+  const doorWidth = 1.55;
 
-  const wallMat = index % 2
-    ? materials.wallA
-    : materials.wallB;
+  const wallMat = index % 2 ? materials.wallA : materials.wallB;
 
-  // Save house information for future interiors
   g.userData.houseType = type.name;
   g.userData.floors = type.floors;
   g.userData.hasBasement = type.basement;
   g.userData.houseIndex = index;
 
   // =========================================
-  // FIRST FLOOR
+  // INTERIOR FLOOR
   // =========================================
 
   box(
-    "house body",
-    0, 2.1, 0,
-    width, 4.2, depth,
+    "interior floor",
+    0, 0.04, 0,
+    width - 0.4, 0.16, depth - 0.4,
+    materials.sidewalk,
+    g
+  );
+
+  // =========================================
+  // EXTERIOR WALLS
+  // Front wall is split to leave a doorway.
+  // =========================================
+
+  const sideWidth = (width - doorWidth) / 2;
+
+  // Front wall left and right sections
+  for (const side of [-1, 1]) {
+    const segmentX = side * (doorWidth / 2 + sideWidth / 2);
+
+    box(
+      "front wall",
+      segmentX, 2.1, frontZ,
+      sideWidth, 4.2, wallThickness,
+      wallMat,
+      g
+    );
+
+    addCollider(
+      x + segmentX,
+      z + frontZ,
+      sideWidth / 2,
+      wallThickness / 2
+    );
+  }
+
+  // Wall above the doorway
+  box(
+    "front wall above door",
+    0, 3.35, frontZ,
+    doorWidth, 1.7, wallThickness,
     wallMat,
     g
   );
 
-  // Foundation trim
+  // Left and right side walls
+  for (const side of [-1, 1]) {
+    box(
+      "side wall",
+      side * width / 2, 2.1, 0,
+      wallThickness, 4.2, depth,
+      wallMat,
+      g
+    );
+
+    addCollider(
+      x + side * width / 2,
+      z,
+      wallThickness / 2,
+      depth / 2
+    );
+  }
+
+  // Back wall
+  box(
+    "back wall",
+    0, 2.1, depth / 2,
+    width, 4.2, wallThickness,
+    wallMat,
+    g
+  );
+
+  addCollider(
+    x,
+    z + depth / 2,
+    width / 2,
+    wallThickness / 2
+  );
+
+  // Interior ceiling
+  box(
+    "interior ceiling",
+    0, 4.12, 0,
+    width - 0.35, 0.12, depth - 0.35,
+    materials.trim,
+    g
+  );
+
+  // Foundation
   box(
     "foundation",
     0, 0.16, 0,
@@ -304,34 +352,26 @@ function buildHouse(x, z, index) {
   );
 
   // =========================================
-  // SECOND FLOOR
+  // SECOND FLOOR EXTERIOR
   // =========================================
 
   if (type.floors === 2) {
-    const upperHeight = 4.0;
-
     box(
       "second floor",
       0, 6.3, 0,
-      width * 0.92,
-      upperHeight,
-      depth * 0.92,
+      width * 0.92, 4.0, depth * 0.92,
       wallMat,
       g
     );
 
-    // Floor separation trim
     box(
       "upper floor trim",
       0, 4.35, 0,
-      width + 0.15,
-      0.16,
-      depth + 0.15,
+      width + 0.15, 0.16, depth + 0.15,
       materials.trim,
       g
     );
 
-    // Upstairs front windows
     for (const wx of [-width * 0.27, width * 0.27]) {
       box(
         "upstairs window",
@@ -367,36 +407,31 @@ function buildHouse(x, z, index) {
   const roofHeight = type.name === "LUXURY" ? 2.8 : 2.5;
 
   const roof = new THREE.Mesh(
-    new THREE.ConeGeometry(
-      width * 0.71,
-      roofHeight,
-      4
-    ),
+    new THREE.ConeGeometry(width * 0.71, roofHeight, 4),
     materials.roof
   );
 
   roof.rotation.y = Math.PI / 4;
-  roof.position.set(
-    0,
-    totalHeight + roofHeight / 2,
-    0
-  );
-
+  roof.position.set(0, totalHeight + roofHeight / 2, 0);
   roof.scale.set(1, 1, 0.78);
   roof.castShadow = true;
   roof.receiveShadow = true;
   g.add(roof);
 
   // =========================================
-  // FRONT DOOR
+  // OPENABLE FRONT DOOR
   // =========================================
+
+  const doorPivot = new THREE.Group();
+  doorPivot.position.set(-doorWidth / 2, 0, frontZ - 0.2);
+  g.add(doorPivot);
 
   box(
     "front door",
-    0, 1.25, frontZ - 0.06,
-    1.35, 2.5, 0.12,
+    doorWidth / 2, 1.25, 0,
+    doorWidth, 2.5, 0.12,
     materials.wood,
-    g
+    doorPivot
   );
 
   const knob = new THREE.Mesh(
@@ -404,11 +439,23 @@ function buildHouse(x, z, index) {
     mat(0xb99a60, 0.4, { metalness: 0.6 })
   );
 
-  knob.position.set(0.48, 1.2, frontZ - 0.16);
-  g.add(knob);
+  knob.position.set(doorWidth - 0.2, 1.2, -0.08);
+  doorPivot.add(knob);
+
+  const doorCollider = {
+    x: x,
+    z: z + frontZ - 0.2,
+    sx: doorWidth / 2,
+    sz: 0.16,
+    active: true
+  };
+
+  colliders.push(doorCollider);
+
+  let doorOpen = false;
 
   // =========================================
-  // FIRST FLOOR WINDOWS
+  // FRONT WINDOWS
   // =========================================
 
   const windowPositions = type.name === "LUXURY"
@@ -418,7 +465,7 @@ function buildHouse(x, z, index) {
   for (const wx of windowPositions) {
     box(
       "window",
-      wx, 2.55, frontZ - 0.07,
+      wx, 2.55, frontZ - 0.2,
       1.8, 1.25, 0.08,
       materials.glass,
       g
@@ -426,7 +473,7 @@ function buildHouse(x, z, index) {
 
     box(
       "window divider",
-      wx, 2.55, frontZ - 0.13,
+      wx, 2.55, frontZ - 0.26,
       0.06, 1.3, 0.04,
       materials.trim,
       g
@@ -434,7 +481,7 @@ function buildHouse(x, z, index) {
 
     box(
       "window sill",
-      wx, 1.88, frontZ - 0.15,
+      wx, 1.88, frontZ - 0.28,
       2, 0.12, 0.18,
       materials.trim,
       g
@@ -447,31 +494,26 @@ function buildHouse(x, z, index) {
 
   if (type.basement) {
     for (const wx of [-3.1, 3.1]) {
-      // Small basement window
       box(
         "basement window",
-        wx, 0.48, frontZ - 0.08,
+        wx, 0.48, frontZ - 0.22,
         1.25, 0.55, 0.08,
         materials.glass,
         g
       );
 
-      // Window well sides
       for (const side of [-1, 1]) {
         box(
           "basement window well",
           wx + side * 0.76,
           0.38,
           frontZ - 0.42,
-          0.12,
-          0.75,
-          0.65,
+          0.12, 0.75, 0.65,
           materials.trim,
           g
         );
       }
 
-      // Window well front edge
       box(
         "basement window well front",
         wx, 0.08, frontZ - 0.42,
@@ -480,20 +522,94 @@ function buildHouse(x, z, index) {
         g
       );
     }
-
-    // Basement entrance hint on the side
-    box(
-      "basement side vent",
-      width / 2 + 0.06,
-      0.55,
-      0,
-      0.08,
-      0.65,
-      1.1,
-      materials.trim,
-      g
-    );
   }
+
+  // =========================================
+  // LIVING ROOM FURNITURE
+  // =========================================
+
+  // Sofa
+  box(
+    "living room sofa",
+    0, 0.65, 2.5,
+    3.2, 1.1, 1.1,
+    mat(0x34343b),
+    g
+  );
+
+  box(
+    "sofa back",
+    0, 1.15, 3.0,
+    3.2, 1.0, 0.25,
+    mat(0x292a30),
+    g
+  );
+
+  addCollider(x, z + 2.5, 1.65, 0.6);
+
+  // Coffee table
+  box(
+    "coffee table",
+    0, 0.48, 0.65,
+    1.8, 0.18, 0.9,
+    materials.wood,
+    g
+  );
+
+  addCollider(x, z + 0.65, 0.9, 0.45);
+
+  // Kitchen counter
+  box(
+    "kitchen counter",
+    width / 2 - 1.05,
+    1.05,
+    1.65,
+    1.7, 1.1, 0.9,
+    materials.trim,
+    g
+  );
+
+  addCollider(
+    x + width / 2 - 1.05,
+    z + 1.65,
+    0.85,
+    0.5
+  );
+
+  // Kitchen cabinets
+  box(
+    "kitchen cabinets",
+    width / 2 - 1.05,
+    2.0,
+    1.65,
+    1.7, 0.65, 0.65,
+    materials.wood,
+    g
+  );
+
+  // Dining table
+  box(
+    "dining table",
+    -2.7, 0.85, 1.7,
+    1.5, 0.15, 1.0,
+    materials.wood,
+    g
+  );
+
+  addCollider(x - 2.7, z + 1.7, 0.8, 0.55);
+
+  // =========================================
+  // INTERIOR LIGHT
+  // =========================================
+
+  const interiorLight = new THREE.PointLight(
+    0xffc58a,
+    0.28,
+    10
+  );
+
+  interiorLight.position.set(0, 2.8, 0.5);
+  g.add(interiorLight);
 
   // =========================================
   // FRONT PORCH
@@ -520,18 +636,7 @@ function buildHouse(x, z, index) {
   }
 
   // =========================================
-  // COLLISION
-  // =========================================
-
-  addCollider(
-    x,
-    z,
-    width / 2 + 0.1,
-    depth / 2 + 0.1
-  );
-
-  // =========================================
-  // FRONT DOOR INTERACTION
+  // DOOR INTERACTION
   // =========================================
 
   const doorPoint = new THREE.Vector3(
@@ -543,10 +648,21 @@ function buildHouse(x, z, index) {
   interactables.push({
     position: doorPoint,
     radius: 2.7,
-    label: `Inspect HOUSE ${String(index + 1).padStart(2, "0")}`,
+    label: `Open HOUSE ${String(index + 1).padStart(2, "0")}`,
+
     action: () => {
+      doorOpen = !doorOpen;
+
+      doorPivot.rotation.y = doorOpen
+        ? -Math.PI / 2
+        : 0;
+
+      doorCollider.active = !doorOpen;
+
       showMessage(
-        "The door is locked. Look around the property for something useful."
+        doorOpen
+          ? "The front door creaks open..."
+          : "You quietly close the front door."
       );
     }
   });
@@ -1179,6 +1295,7 @@ function canMoveTo(x, z) {
   }
 
   for (const c of colliders) {
+  if (c.active === false) continue;
     const closestX = THREE.MathUtils.clamp(
       x, c.x - c.sx, c.x + c.sx
     );
