@@ -363,30 +363,62 @@ function buildHouse(x, z, index) {
   );
 
   // =========================================
-  // SECOND FLOOR EXTERIOR
+  // SECOND FLOOR - ENTERABLE INTERIOR SHELL
   // =========================================
 
   if (type.floors === 2) {
+    const upperFloorY = 4.3;
+    const upperWallHeight = 3.9;
+    const upperWallY = upperFloorY + upperWallHeight / 2;
+    const upperThickness = 0.3;
+
+    // Upstairs floor
     box(
-      "second floor",
-      0, 6.3, 0,
-      width * 0.92, 4.0, depth * 0.92,
+      "upstairs floor",
+      0, upperFloorY, 0,
+      width - 0.4, 0.18, depth - 0.4,
+      materials.sidewalk,
+      g
+    );
+
+    // Upper front wall
+    box(
+      "upstairs front wall",
+      0, upperWallY, frontZ,
+      width, upperWallHeight, upperThickness,
       wallMat,
       g
     );
 
+    // Upper back wall
     box(
-      "upper floor trim",
-      0, 4.35, 0,
-      width + 0.15, 0.16, depth + 0.15,
-      materials.trim,
+      "upstairs back wall",
+      0, upperWallY, depth / 2,
+      width, upperWallHeight, upperThickness,
+      wallMat,
       g
     );
 
+    // Upper side walls
+    for (const side of [-1, 1]) {
+      box(
+        "upstairs side wall",
+        side * width / 2,
+        upperWallY,
+        0,
+        upperThickness,
+        upperWallHeight,
+        depth,
+        wallMat,
+        g
+      );
+    }
+
+    // Upstairs window details
     for (const wx of [-width * 0.27, width * 0.27]) {
       box(
         "upstairs window",
-        wx, 6.5, frontZ - 0.05,
+        wx, 6.5, frontZ - 0.19,
         1.65, 1.35, 0.08,
         materials.glass,
         g
@@ -394,7 +426,7 @@ function buildHouse(x, z, index) {
 
       box(
         "upstairs window divider",
-        wx, 6.5, frontZ - 0.11,
+        wx, 6.5, frontZ - 0.25,
         0.06, 1.4, 0.04,
         materials.trim,
         g
@@ -402,12 +434,65 @@ function buildHouse(x, z, index) {
 
       box(
         "upstairs window sill",
-        wx, 5.78, frontZ - 0.13,
+        wx, 5.78, frontZ - 0.27,
         1.8, 0.12, 0.16,
         materials.trim,
         g
       );
     }
+
+    // Bedroom furniture
+    box(
+      "upstairs bed frame",
+      1.6, 4.75, 1.5,
+      2.5, 0.45, 3.1,
+      materials.wood,
+      g
+    );
+
+    box(
+      "upstairs mattress",
+      1.6, 5.05, 1.5,
+      2.4, 0.25, 3.0,
+      mat(0xaaa49b),
+      g
+    );
+
+    box(
+      "upstairs pillow",
+      1.6, 5.22, 2.55,
+      1.4, 0.18, 0.65,
+      mat(0xd0ccc2),
+      g
+    );
+
+    // Bedside table
+    box(
+      "upstairs bedside table",
+      -2.7, 4.85, 2.2,
+      1.0, 0.85, 0.9,
+      materials.wood,
+      g
+    );
+
+    // Dim upstairs lighting
+    const upstairsLight = new THREE.PointLight(
+      0x9baac4,
+      0.22,
+      8
+    );
+
+    upstairsLight.position.set(0, 7.2, 0);
+    g.add(upstairsLight);
+
+    // Upper floor trim
+    box(
+      "upper floor trim",
+      0, 4.28, 0,
+      width + 0.15, 0.16, depth + 0.15,
+      materials.trim,
+      g
+    );
   }
 
   // =========================================
