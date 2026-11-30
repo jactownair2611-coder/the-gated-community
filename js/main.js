@@ -266,9 +266,11 @@ function buildHouse(x, z, index) {
   const width = type.width;
   const depth = type.depth;
   const frontZ = -depth / 2;
-  const wallThickness = 0.35;
-  const doorWidth = 1.55;
+const wallThickness = 0.35;
+const doorWidth = 1.55;
 
+// Shared staircase position
+const stairX = -width / 2 + 1.6;
   const wallMat = index % 2 ? materials.wallA : materials.wallB;
 
   g.userData.houseType = type.name;
@@ -358,57 +360,82 @@ function buildHouse(x, z, index) {
     wallThickness / 2
   );
 
-    // =========================================
-  // INTERIOR CEILING
-  // Leave a stairwell opening in two-story houses.
   // =========================================
+// INTERIOR CEILING
+// Leave a stairwell opening in two-story houses.
+// =========================================
 
-  if (type.floors === 2) {
-    
-    // Ceiling panel on the left
-    box(
-      "interior ceiling left",
-      -width / 4 - 0.15,
-      4.12,
-      0,
-      width / 2 - 1.8,
-      0.12,
-      depth - 0.35,
-      materials.trim,
-      g
-    );
+if (type.floors === 2) {
+  const holeWidth = 1.9;
+  const holeStartZ = -2.8;
+  const holeEndZ = 1.5;
 
-    // Ceiling panel on the right
-    box(
-      "interior ceiling right",
-      stairX + 1.5,
-      4.12,
-      0,
-      width - (stairX + 1.5),
-      0.12,
-      depth - 0.35,
-      materials.trim,
-      g
-    );
-  } else {
-    box(
-      "interior ceiling",
-      0, 4.12, 0,
-      width - 0.35, 0.12, depth - 0.35,
-      materials.trim,
-      g
-    );
-  }
+  const leftEdge = -width / 2 + 0.175;
+  const rightEdge = width / 2 - 0.175;
 
-  // Foundation
+  const leftWidth = stairX - holeWidth / 2 - leftEdge;
+  const rightWidth = rightEdge - (stairX + holeWidth / 2);
+
+  // Left ceiling panel
   box(
-    "foundation",
-    0, 0.16, 0,
-    width + 0.2, 0.32, depth + 0.2,
+    "interior ceiling left",
+    leftEdge + leftWidth / 2,
+    4.12,
+    0,
+    leftWidth,
+    0.12,
+    depth - 0.35,
     materials.trim,
     g
   );
 
+  // Right ceiling panel
+  box(
+    "interior ceiling right",
+    stairX + holeWidth / 2 + rightWidth / 2,
+    4.12,
+    0,
+    rightWidth,
+    0.12,
+    depth - 0.35,
+    materials.trim,
+    g
+  );
+
+  // Front ceiling panel
+  box(
+    "interior ceiling front",
+    0,
+    4.12,
+    (frontZ + holeStartZ) / 2,
+    width - 0.35,
+    0.12,
+    holeStartZ - frontZ,
+    materials.trim,
+    g
+  );
+
+  // Back ceiling panel
+  box(
+    "interior ceiling back",
+    0,
+    4.12,
+    (holeEndZ + depth / 2) / 2,
+    width - 0.35,
+    0.12,
+    depth / 2 - holeEndZ,
+    materials.trim,
+    g
+  );
+} else {
+  box(
+    "interior ceiling",
+    0, 4.12, 0,
+    width - 0.35, 0.12, depth - 0.35,
+    materials.trim,
+    g
+  );
+}
   // =========================================
   // SECOND FLOOR - ENTERABLE INTERIOR SHELL
   // =========================================
@@ -422,9 +449,6 @@ function buildHouse(x, z, index) {
        // =====================================
     // UPSTAIRS FLOOR WITH STAIR OPENING
     // =====================================
-
-       const stairX = -width / 2 + 1.6;
-    
     const floorLeftWidth = stairX + width / 2 - 0.85;
     const floorRightWidth = width / 2 - stairX - 0.85;
 
