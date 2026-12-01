@@ -637,13 +637,6 @@ if (type.floors === 2) {
       g
     );
 
-    // Dim upstairs lighting
-    const upstairsLight = new THREE.PointLight(
-      0x9baac4,
-      0.22,
-      8
-    );
-
     upstairsLight.position.set(0, 7.2, 0);
     g.add(upstairsLight);
 
@@ -889,18 +882,136 @@ monsterHouses.push(monsterHouse);
 
     addCollider(x - 2.7, z + 1.7, 0.8, 0.55);
   }
+  
   // =========================================
-  // INTERIOR LIGHT
+  // HOUSE LIGHTING + INTERACTIVE SWITCHES
   // =========================================
 
-  const interiorLight = new THREE.PointLight(
-    0xffc58a,
-    0.28,
-    10
+  function createHouseLight(
+    floor,
+    lightY,
+    fixtureY,
+    switchX,
+    label
+  ) {
+    // Main warm ceiling light
+    const houseLight = new THREE.PointLight(
+      0xffc58a,
+      0,
+      14,
+      2
+    );
+
+    houseLight.position.set(0, lightY, 0.5);
+    g.add(houseLight);
+
+    // Ceiling fixture material
+    const fixtureMaterial = new THREE.MeshStandardMaterial({
+      color: 0x77716a,
+      emissive: 0xffbd78,
+      emissiveIntensity: 0.02,
+      roughness: 0.5
+    });
+
+    // Visible ceiling fixture
+    const fixture = new THREE.Mesh(
+      new THREE.BoxGeometry(0.8, 0.09, 0.38),
+      fixtureMaterial
+    );
+
+    fixture.position.set(0, fixtureY, 0.5);
+    fixture.castShadow = true;
+    g.add(fixture);
+
+    // Wall switch plate
+    const plateMaterial = new THREE.MeshStandardMaterial({
+      color: 0x777777,
+      roughness: 0.65
+    });
+
+    const plate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.3, 0.07),
+      plateMaterial
+    );
+
+    plate.position.set(
+      switchX,
+      floor + 1.45,
+      frontZ + 0.23
+    );
+
+    g.add(plate);
+
+    // Switch button
+    const switchMaterial = new THREE.MeshStandardMaterial({
+      color: 0x333333,
+      emissive: 0xffc58a,
+      emissiveIntensity: 0
+    });
+
+    const switchButton = new THREE.Mesh(
+      new THREE.BoxGeometry(0.09, 0.13, 0.055),
+      switchMaterial
+    );
+
+    switchButton.position.set(
+      switchX,
+      floor + 1.45,
+      frontZ + 0.28
+    );
+
+    g.add(switchButton);
+
+    let isOn = false;
+
+    // Register the E interaction
+    interactables.push({
+      position: new THREE.Vector3(
+        x + switchX,
+        floor + 1.45,
+        z + frontZ + 0.85
+      ),
+
+      radius: 2.8,
+      label: `Toggle ${label} lights`,
+
+      action: () => {
+        isOn = !isOn;
+
+        houseLight.intensity = isOn ? 1.35 : 0;
+
+        fixtureMaterial.emissiveIntensity =
+          isOn ? 0.45 : 0.02;
+
+        switchMaterial.emissiveIntensity =
+          isOn ? 0.8 : 0;
+
+        showMessage(
+          `${label} lights ${isOn ? "ON" : "OFF"}.`
+        );
+      }
+    });
+  }
+
+  // Downstairs lighting
+  createHouseLight(
+    0,
+    3.35,
+    3.98,
+    1.1,
+    "Downstairs"
   );
 
-  interiorLight.position.set(0, 2.8, 0.5);
-  g.add(interiorLight);
+  // Upstairs lighting for two-story houses
+  if (type.floors === 2) {
+    createHouseLight(
+      4.3,
+      7.35,
+      7.98,
+      -1.1,
+      "Upstairs"
+    );
+  }
 
   // =========================================
   // FRONT PORCH
