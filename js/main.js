@@ -637,9 +637,6 @@ if (type.floors === 2) {
       g
     );
 
-    upstairsLight.position.set(0, 7.2, 0);
-    g.add(upstairsLight);
-
     // Upper floor trim
     box(
       "upper floor trim",
