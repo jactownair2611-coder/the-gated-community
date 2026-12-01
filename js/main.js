@@ -893,12 +893,12 @@ monsterHouses.push(monsterHouse);
   ) {
     // Main warm ceiling light
     const houseLight = new THREE.PointLight(
-      0xffc58a,
-      0,
-      14,
-      2
-    );
-
+  0xffd09a,
+  3.5,
+  22,
+  1.3
+);
+    
     houseLight.position.set(0, lightY, 0.5);
     g.add(houseLight);
 
@@ -969,14 +969,14 @@ monsterHouses.push(monsterHouse);
         z + frontZ + 0.85
       ),
 
-      radius: 2.8,
+      radius: 1.0,
       label: `Toggle ${label} lights`,
 
       action: () => {
         isOn = !isOn;
 
-        houseLight.intensity = isOn ? 1.35 : 0;
-
+        houseLight.intensity = isOn ? 3.5 : 0;
+        
         fixtureMaterial.emissiveIntensity =
           isOn ? 0.45 : 0.02;
 
