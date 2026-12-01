@@ -75,6 +75,18 @@ const interactables = [];
 const pickups = [];
 const monsterHouses = [];
 const stairHouses = [];
+const hidingSpots = [];
+
+let isHiding = false;
+let currentHidingSpot = null;
+let flashlightBeforeHiding = true;
+
+let monsterSearchSpot = null;
+
+let monsterSprintTarget = null;
+let monsterSprinting = false;
+let monsterSprintTimer = 0;
+let monsterSprintCooldown = 7;
 
 let playerFloor = 0;
 let playerFloorHeight = 0;
@@ -879,7 +891,107 @@ monsterHouses.push(monsterHouse);
 
     addCollider(x - 2.7, z + 1.7, 0.8, 0.55);
   }
-  
+  // =========================================
+// HIDEABLE CLOSETS
+// =========================================
+
+function createCloset(localX, localZ) {
+  const closet = new THREE.Group();
+  closet.position.set(localX, 0, localZ);
+  g.add(closet);
+
+  const closetWood = mat(0x30251f, 0.92);
+  const closetInside = mat(0x090a0b, 1);
+
+  // Closet frame and dark interior
+  box("closet back", 0, 1.4, 0.37,
+    1.48, 2.8, 0.10, closetInside, closet);
+
+  box("closet left side", -0.75, 1.4, 0,
+    0.10, 2.8, 0.82, closetWood, closet);
+
+  box("closet right side", 0.75, 1.4, 0,
+    0.10, 2.8, 0.82, closetWood, closet);
+
+  box("closet top", 0, 2.78, 0,
+    1.58, 0.10, 0.88, closetWood, closet);
+
+  box("closet base", 0, 0.06, 0,
+    1.58, 0.12, 0.88, closetWood, closet);
+
+  // Hinged doors
+  const leftDoor = new THREE.Group();
+  leftDoor.position.set(-0.74, 0, -0.43);
+  closet.add(leftDoor);
+
+  box("closet left door", 0.36, 1.4, 0,
+    0.72, 2.72, 0.075, closetWood, leftDoor);
+
+  const rightDoor = new THREE.Group();
+  rightDoor.position.set(0.74, 0, -0.43);
+  closet.add(rightDoor);
+
+  box("closet right door", -0.36, 1.4, 0,
+    0.72, 2.72, 0.075, closetWood, rightDoor);
+
+  // Collision around the wardrobe
+  addCollider(
+    x + localX,
+    z + localZ,
+    0.82,
+    0.46
+  );
+
+  const spot = {
+    houseIndex: index,
+    floor: 0,
+    floorHeight: 0,
+
+    approach: new THREE.Vector3(
+      x + localX,
+      0,
+      z + localZ - 1.18
+    ),
+
+    inside: new THREE.Vector3(
+      x + localX,
+      1.48,
+      z + localZ + 0.12
+    ),
+
+    exit: new THREE.Vector3(
+      x + localX - 1.8,
+      1.7,
+      z + localZ - 1.18
+    ),
+
+    yaw: 0,
+
+    setDoor(open) {
+      leftDoor.rotation.y = open ? -1.05 : 0;
+      rightDoor.rotation.y = open ? 1.05 : 0;
+    }
+  };
+
+  hidingSpots.push(spot);
+
+  interactables.push({
+    position: new THREE.Vector3(
+      spot.approach.x,
+      1.2,
+      spot.approach.z
+    ),
+
+    radius: 1.55,
+    floor: 0,
+    label: "Hide in closet",
+
+    action: () => enterCloset(spot)
+  });
+}
+
+// Add a closet to every house
+createCloset(width / 2 - 1.2, -1.6);
   // =========================================
   // HOUSE LIGHTING + INTERACTIVE SWITCHES
   // =========================================
@@ -1665,7 +1777,7 @@ document.addEventListener("keyup", e => {
 });
 
 document.addEventListener("mousemove", e => {
-  if (!document.pointerLockElement || paused) return;
+  if (!document.pointerLockElement || paused || isHiding) return;
 
   player.yaw -= e.movementX * 0.0022;
   player.pitch -= e.movementY * 0.0022;
@@ -2029,6 +2141,10 @@ function monsterFindPath(start, goal) {
 // ============================================
 
 function interact() {
+  if (isHiding) {
+  exitCloset(false);
+  return;
+}
   const p = new THREE.Vector3(
     player.pos.x, 0, player.pos.z
   );
@@ -2120,8 +2236,10 @@ function collect(item) {
 
 
 function updateMonster(dt, time) {
-  const distance = monster.position.distanceTo(player.pos);
-
+  const distance = Math.hypot(
+  monster.position.x - player.pos.x,
+  monster.position.z - player.pos.z
+);
   const playerMoving =
     keys.KeyW || keys.KeyA ||
     keys.KeyS || keys.KeyD;
@@ -2134,36 +2252,40 @@ function updateMonster(dt, time) {
   // ========================================
 
   if (
-    distance < 27 &&
-    (playerMoving || flashlightOn || sprinting)
-  ) {
-    monsterAlert = Math.min(
-      1,
-      monsterAlert + dt * (flashlightOn ? 0.55 : 0.35)
-    );
+  !isHiding &&
+  distance < 27 &&
+  (playerMoving || flashlightOn || sprinting)
+) {
+  monsterAlert = Math.min(
+    1,
+    monsterAlert + dt * (flashlightOn ? 0.55 : 0.35)
+  );
 
-    creatureLastSeen.copy(player.pos);
-  } else {
-    monsterAlert = Math.max(
-      0,
-      monsterAlert - dt * 0.12
-    );
-  }
+  creatureLastSeen.copy(player.pos);
+} else {
+  monsterAlert = Math.max(
+    0,
+    monsterAlert - dt * (isHiding ? 0.22 : 0.12)
+  );
+}
 
   // ========================================
   // AI STATES
   // ========================================
 
-  if (distance < 13.5 || monsterAlert > 0.82) {
-    monsterState = "chase";
-  } else if (
-    monsterAlert > 0.22 ||
-    distance < 25
-  ) {
-    monsterState = "investigate";
-  } else {
-    monsterState = "patrol";
-  }
+  if (
+  !isHiding &&
+  (distance < 13.5 || monsterAlert > 0.82)
+) {
+  monsterState = "chase";
+} else if (
+  monsterAlert > 0.22 ||
+  (!isHiding && distance < 25)
+) {
+  monsterState = "investigate";
+} else {
+  monsterState = "patrol";
+}
 
  // ========================================
 // SMART NEIGHBORHOOD SEARCH AI
@@ -2181,7 +2303,10 @@ else if (monsterState === "investigate") {
 
 else {
   // Select a new house when the previous search is complete.
-  if (!monsterHouseTarget && monsterHouses.length > 0) {
+  if (!monsterHouseTarget && monsterHouses.length > 0) 
+  monsterSearchSpot = hidingSpots.find(
+  spot => spot.houseIndex === nextIndex
+) || null;{
     let nextIndex;
 
     do {
@@ -2210,28 +2335,100 @@ else {
     // 5: Wait and listen.
     // 6: Leave the house.
 
-    const searchPoints = [
-      h.street,
-      h.crossStreet,
-      h.outside,
-      h.inside,
-      h.center,
-      h.center,
-      h.outside
-    ];
+    const closetApproach =
+  monsterSearchSpot?.approach || h.center;
 
-    if (monsterHousePhase === 5) {
-      monsterHouseWait -= dt;
+const searchPoints = [
+  h.street,
+  h.crossStreet,
+  h.outside,
+  h.inside,
+  closetApproach,
+  closetApproach,
+  h.outside
+];
+    if (monsterHousePhase === 5 && !monsterSprinting) {
+  monsterHouseWait -= dt;
 
-      if (monsterHouseWait <= 0) {
-        monsterHousePhase = 6;
-      }
-    }
+  if (monsterHouseWait <= 0) {
+    monsterSearchesCloset();
+    monsterHousePhase = 6;
+  }
+}
 
     monsterTarget.copy(
       searchPoints[monsterHousePhase]
     );
   }
+}
+  // ========================================
+// RANDOM NEIGHBORHOOD SPRINTS
+// ========================================
+
+if (monsterState === "patrol") {
+  if (monsterSprinting) {
+    monsterSprintTimer -= dt;
+
+    const sprintDistance = monsterSprintTarget
+      ? Math.hypot(
+          monsterSprintTarget.x - monster.position.x,
+          monsterSprintTarget.z - monster.position.z
+        )
+      : 0;
+
+    if (
+      monsterSprintTimer <= 0 ||
+      sprintDistance < 1.4
+    ) {
+      monsterSprinting = false;
+      monsterSprintTarget = null;
+      monsterSprintCooldown = 7 + Math.random() * 10;
+    } else if (monsterSprintTarget) {
+      monsterTarget.copy(monsterSprintTarget);
+    }
+  } else {
+    monsterSprintCooldown -= dt;
+
+    if (
+      monsterSprintCooldown <= 0 &&
+      !monsterClimbingStairs
+    ) {
+      let candidate = null;
+
+      for (let attempt = 0; attempt < 24; attempt++) {
+        const rx = -56 + Math.random() * 112;
+        const rz = -56 + Math.random() * 112;
+
+        if (monsterCanMoveTo(rx, rz)) {
+          candidate = new THREE.Vector3(rx, 0, rz);
+          break;
+        }
+      }
+
+      if (candidate) {
+        monsterSprinting = true;
+        monsterSprintTarget = candidate;
+        monsterSprintTimer = 3.5 + Math.random() * 3.5;
+
+        monsterTarget.copy(candidate);
+
+        showMessage(
+          "You hear something sprinting through the neighborhood...",
+          2.2
+        );
+      } else {
+        monsterSprintCooldown = 3;
+      }
+    }
+  }
+} else {
+  monsterSprinting = false;
+  monsterSprintTarget = null;
+  monsterSprintTimer = 0;
+  monsterSprintCooldown = Math.max(
+    monsterSprintCooldown,
+    4
+  );
 }
     // ========================================
   // FIND THE PLAYER'S UPSTAIRS STAIRCASE
@@ -2292,6 +2489,7 @@ const distanceToTarget = Math.hypot(
 // Advance the house-search routine.
 if (
   monsterState === "patrol" &&
+  !monsterSprinting &&
   monsterHouseTarget &&
   distanceToTarget < 0.85
 ) {
@@ -2305,22 +2503,33 @@ if (
     monsterHousePhase = 4;
   }
   else if (monsterHousePhase === 4) {
-    monsterHouseWait = 2 + Math.random() * 5;
-    monsterHousePhase = 5;
+  if (monsterSearchSpot) {
+    monsterSearchSpot.setDoor(true);
   }
+
+  monsterHouseWait = 1.8 + Math.random() * 2.2;
+  monsterHousePhase = 5;
+}
   else if (monsterHousePhase === 6) {
-    h.setDoor(false);
-    monsterHouseTarget = null;
-    monsterHousePhase = 0;
+  h.setDoor(false);
+
+  if (monsterSearchSpot) {
+    monsterSearchSpot.setDoor(false);
   }
+
+  monsterHouseTarget = null;
+  monsterSearchSpot = null;
+  monsterHousePhase = 0;
+}
   else {
     monsterHousePhase++;
   }
 }
 
 const speed =
-  monsterState === "chase" ? 3.8 :
-  monsterState === "investigate" ? 1.8 :
+  monsterState === "chase" ? 6.4 :
+  monsterState === "investigate" ? 3.0 :
+  monsterSprinting ? 5.6 :
   1.5;
 
 // Start climbing when the monster reaches the bottom.
@@ -2598,6 +2807,35 @@ function update(dt, time) {
     paused ||
     !document.pointerLockElement
   ) return;
+  // ========================================
+// HIDDEN PLAYER UPDATE
+// ========================================
+
+if (isHiding && currentHidingSpot) {
+  player.pos.copy(currentHidingSpot.inside);
+
+  camera.position.copy(player.pos);
+  camera.rotation.set(0, currentHidingSpot.yaw, 0);
+
+  flashlight.visible = false;
+  ambientFlash.visible = false;
+
+  // The monster continues searching while you hide.
+  updateMonster(dt, time);
+
+  promptEl.textContent = "[E] Leave closet";
+
+  if (messageTimer > 0) {
+    messageTimer -= dt;
+
+    if (messageTimer <= 0) {
+      messageEl.classList.remove("show");
+    }
+  }
+
+  updateHUD();
+  return;
+}
 
   const forward = new THREE.Vector3(
     -Math.sin(player.yaw),
