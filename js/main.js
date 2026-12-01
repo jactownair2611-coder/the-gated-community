@@ -40,7 +40,7 @@ scene.add(
     0x526078,
     0x080a0b,
     0.18
-  )
+  
 );
 
 const moon = new THREE.DirectionalLight(
@@ -2136,6 +2136,81 @@ function monsterFindPath(start, goal) {
 
   return path;
 }
+
+// ============================================
+// CLOSET HIDING FUNCTIONS
+// ============================================
+
+function enterCloset(spot) {
+  if (isHiding || !spot) return;
+
+  isHiding = true;
+  currentHidingSpot = spot;
+
+  flashlightBeforeHiding = flashlightOn;
+  flashlightOn = false;
+
+  spot.setDoor(true);
+
+  playerFloor = spot.floor;
+  playerFloorHeight = spot.floorHeight;
+
+  player.pos.copy(spot.inside);
+  player.pos.y = 1.7;
+
+  player.yaw = spot.yaw;
+  player.pitch = 0;
+
+  showMessage("You are hiding. Press E to leave.", 3);
+}
+
+function exitCloset(foundByMonster = false) {
+  if (!isHiding || !currentHidingSpot) return;
+
+  const spot = currentHidingSpot;
+
+  spot.setDoor(false);
+
+  isHiding = false;
+  currentHidingSpot = null;
+
+  player.pos.copy(spot.exit);
+  player.pos.y = 1.7;
+
+  player.yaw = spot.yaw;
+  player.pitch = 0;
+
+  flashlightOn = foundByMonster
+    ? false
+    : flashlightBeforeHiding;
+
+  if (foundByMonster) {
+    monsterAlert = 1;
+    monsterState = "chase";
+    creatureLastSeen.copy(player.pos);
+
+    showMessage("IT FOUND YOU!", 3);
+  } else {
+    showMessage("You leave the closet.");
+  }
+}
+
+function monsterSearchesCloset() {
+  if (!monsterSearchSpot) return;
+
+  monsterSearchSpot.setDoor(true);
+
+  if (
+    isHiding &&
+    currentHidingSpot === monsterSearchSpot &&
+    Math.random() < 0.58
+  ) {
+    exitCloset(true);
+  } else {
+    monsterSearchSpot.setDoor(false);
+  }
+}
+
 // ============================================
 // INTERACTION SYSTEM
 // ============================================
@@ -2302,27 +2377,32 @@ else if (monsterState === "investigate") {
 }
 
 else {
-  // Select a new house when the previous search is complete.
-  if (!monsterHouseTarget && monsterHouses.length > 0) 
-  monsterSearchSpot = hidingSpots.find(
-  spot => spot.houseIndex === nextIndex
-) || null;{
-    let nextIndex;
+ 
+// Select a new house when the previous search is complete.
+if (!monsterHouseTarget && monsterHouses.length > 0) {
+  let nextIndex;
 
-    do {
-      nextIndex = Math.floor(
-        Math.random() * monsterHouses.length
-      );
-    } while (
-      nextIndex === monsterPreviousHouse &&
-      monsterHouses.length > 1
+  do {
+    nextIndex = Math.floor(
+      Math.random() * monsterHouses.length
     );
+  } while (
+    nextIndex === monsterPreviousHouse &&
+    monsterHouses.length > 1
+  );
 
-    monsterPreviousHouse = nextIndex;
-    monsterHouseTarget = monsterHouses[nextIndex];
-    monsterHousePhase = 0;
-    monsterHouseWait = 0;
-  }
+  monsterPreviousHouse = nextIndex;
+
+  monsterHouseTarget = monsterHouses[nextIndex];
+
+  // Select a closet belonging to this house.
+  monsterSearchSpot = hidingSpots.find(
+    spot => spot.houseIndex === nextIndex
+  ) || null;
+
+  monsterHousePhase = 0;
+  monsterHouseWait = 0;
+}
 
   if (monsterHouseTarget) {
     const h = monsterHouseTarget;
